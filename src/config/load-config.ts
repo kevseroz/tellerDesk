@@ -1,0 +1,30 @@
+import { z } from 'zod';
+
+const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+  API_KEY: z.string().min(16),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+});
+
+// Pure function: takes the env object instead of reading process.env,
+// so the tests can pass any values they want.
+export function loadConfig(env: NodeJS.ProcessEnv) {
+  const result = envSchema.safeParse(env);
+
+  if (!result.success) {
+    throw new Error(`Invalid environment variables:\n${z.prettifyError(result.error)}`);
+  }
+
+  const vars = result.data;
+  return {
+    env: vars.NODE_ENV,
+    port: vars.PORT,
+    databaseUrl: vars.DATABASE_URL,
+    apiKey: vars.API_KEY,
+    logLevel: vars.LOG_LEVEL,
+  };
+}
+
+export type Config = ReturnType<typeof loadConfig>;
