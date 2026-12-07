@@ -66,6 +66,23 @@ export class AccountRepository {
     return rows.map(toAccount);
   }
 
+  // Reads the account AND locks its row until the DB transaction ends (commit or rollback).
+  // Another request that wants to lock the same row waits here until then.
+  //
+  // FOR NO KEY UPDATE instead of FOR UPDATE: both block other balance changes the same way,
+  // but FOR UPDATE would also block foreign-key checks (inserting a transaction that
+  // references this account). Those waits can turn into deadlocks, and we never change
+  // the account's id, so the weaker lock is the right one.
+  async lockForUpdate(trx: Knex.Transaction, id: string): Promise<Account | undefined> {
+    const row = await trx<AccountRow>('accounts').where({ id }).forNoKeyUpdate().first();
+    return row && toAccount(row);
+  }
+
+  // Only call this inside the DB transaction that holds the lock on the row.
+  async updateBalance(trx: Knex.Transaction, id: string, balance: string): Promise<void> {
+    await trx<AccountRow>('accounts').where({ id }).update({ balance, updated_at: trx.fn.now() });
+  }
+
   // Returns undefined if no account has this id.
   async updateStatus(id: string, status: AccountStatus): Promise<Account | undefined> {
     const [row] = await this.db<AccountRow>('accounts')

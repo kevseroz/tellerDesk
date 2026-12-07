@@ -1,0 +1,257 @@
+import type { Knex } from 'knex';
+import { isUniqueViolation } from '../../db/errors';
+import { BusinessRuleError, ConflictError, NotFoundError } from '../../shared/errors';
+import { Decimal } from '../../shared/money';
+import type { Account, AccountRepository } from '../accounts/account.repository';
+import type { Currency } from '../accounts/account.schemas';
+import type { AccountService } from '../accounts/account.service';
+import type { LedgerRepository } from './ledger.repository';
+import type {
+  NewTransaction,
+  Transaction,
+  TransactionRepository,
+  TransactionType,
+} from './transaction.repository';
+import {
+  checkTransactionRules,
+  FAILURE_MESSAGES,
+  TransactionRuleError,
+  type FailureReason,
+} from './transaction.rules';
+import type { DepositInput, TransferInput, WithdrawInput } from './transaction.schemas';
+
+// What one money request asks for. Deposit, withdraw and transfer all have this shape:
+// a deposit has only a target, a withdrawal only a source, a transfer both.
+type MoneyMovement = {
+  type: TransactionType;
+  amount: string;
+  sourceAccountId: string | null;
+  targetAccountId: string | null;
+  description?: string;
+};
+
+export type TransactionResult = {
+  transaction: Transaction;
+  replayed: boolean; // true = this Idempotency-Key was seen before, nothing new happened
+};
+
+export class TransactionService {
+  constructor(
+    private readonly db: Knex, // the service decides where a DB transaction starts and ends
+    private readonly transactions: TransactionRepository,
+    private readonly ledger: LedgerRepository,
+    private readonly accountRepository: AccountRepository,
+    private readonly accountService: AccountService,
+  ) {}
+
+  deposit(input: DepositInput, idempotencyKey: string): Promise<TransactionResult> {
+    return this.execute(
+      {
+        type: 'DEPOSIT',
+        amount: input.amount,
+        sourceAccountId: null,
+        targetAccountId: input.accountId,
+        description: input.description,
+      },
+      idempotencyKey,
+    );
+  }
+
+  withdraw(input: WithdrawInput, idempotencyKey: string): Promise<TransactionResult> {
+    return this.execute(
+      {
+        type: 'WITHDRAWAL',
+        amount: input.amount,
+        sourceAccountId: input.accountId,
+        targetAccountId: null,
+        description: input.description,
+      },
+      idempotencyKey,
+    );
+  }
+
+  transfer(input: TransferInput, idempotencyKey: string): Promise<TransactionResult> {
+    return this.execute(
+      {
+        type: 'TRANSFER',
+        amount: input.amount,
+        sourceAccountId: input.sourceAccountId,
+        targetAccountId: input.targetAccountId,
+        description: input.description,
+      },
+      idempotencyKey,
+    );
+  }
+
+  async getByReferenceNo(referenceNo: string): Promise<Transaction> {
+    const transaction = await this.transactions.findByReferenceNo(referenceNo);
+    if (!transaction) {
+      throw new NotFoundError('Transaction', referenceNo);
+    }
+    return transaction;
+  }
+
+  // The same steps for every kind of money movement.
+  private async execute(
+    movement: MoneyMovement,
+    idempotencyKey: string,
+  ): Promise<TransactionResult> {
+    // 1. The accounts must exist (404 otherwise, and no transaction is recorded).
+    const currency = await this.findCurrency(movement);
+
+    // 2. Save the transaction as PENDING, in its own short commit. This gives it a
+    //    reference number and claims the idempotency key. A repeated request stops here.
+    const started = await this.createPendingOrReplay({ ...movement, currency, idempotencyKey });
+    if (started.replayed) {
+      return started;
+    }
+    const pending = started.transaction;
+
+    // 3. Move the money in ONE DB transaction: all of it happens, or none of it.
+    try {
+      const completed = await this.db.transaction((trx) => this.moveMoney(trx, pending, movement));
+      return { transaction: completed, replayed: false };
+    } catch (error) {
+      // 4. A business rule said no. Everything in step 3 was rolled back.
+      //    The attempt is recorded as FAILED, so it appears in history and reports.
+      if (error instanceof TransactionRuleError) {
+        await this.transactions.markFailed(pending.id, error.reason);
+        throw failedTransactionError(error.reason, pending.referenceNo);
+      }
+      // Anything else (e.g. the database went down): nothing was moved and the
+      // row stays PENDING. A recovery job would mark old PENDING rows as FAILED.
+      throw error;
+    }
+  }
+
+  // Runs inside the DB transaction (trx). Every query here must use trx.
+  private async moveMoney(
+    trx: Knex.Transaction,
+    transaction: Transaction,
+    movement: MoneyMovement,
+  ): Promise<Transaction> {
+    // a. Lock the account rows. Other requests for the same accounts wait here.
+    const locked = await this.lockAccounts(trx, accountIdsOf(movement));
+    const source = movement.sourceAccountId ? locked.get(movement.sourceAccountId) : undefined;
+    const target = movement.targetAccountId ? locked.get(movement.targetAccountId) : undefined;
+
+    // b. Check the rules on the LOCKED rows: this balance cannot change until we commit.
+    checkTransactionRules({ source, target, amount: movement.amount });
+
+    // c. Change the balances and write the ledger (double entry).
+    if (source) {
+      await this.writeEntry(trx, transaction.id, source, 'DEBIT', movement.amount);
+    }
+    if (target) {
+      await this.writeEntry(trx, transaction.id, target, 'CREDIT', movement.amount);
+    }
+
+    // d. SUCCESS is committed together with c, or not at all.
+    return this.transactions.markSuccess(trx, transaction.id);
+  }
+
+  // Deadlock prevention: a transfer A->B locks A, then B. At the same moment a transfer
+  // B->A locks B, then A. Each waits for the other forever (a deadlock).
+  // If every request locks in the SAME order (sorted ids), that cycle cannot happen.
+  private async lockAccounts(trx: Knex.Transaction, ids: string[]): Promise<Map<string, Account>> {
+    const locked = new Map<string, Account>();
+    for (const id of [...ids].sort()) {
+      const account = await this.accountRepository.lockForUpdate(trx, id);
+      if (!account) {
+        throw new NotFoundError('Account', id);
+      }
+      locked.set(id, account);
+    }
+    return locked;
+  }
+
+  private async writeEntry(
+    trx: Knex.Transaction,
+    transactionId: string,
+    account: Account,
+    direction: 'DEBIT' | 'CREDIT',
+    amount: string,
+  ): Promise<void> {
+    const balance = new Decimal(account.balance);
+    const balanceAfter = (
+      direction === 'DEBIT' ? balance.minus(amount) : balance.plus(amount)
+    ).toFixed(2);
+
+    await this.accountRepository.updateBalance(trx, account.id, balanceAfter);
+    await this.ledger.insert(trx, {
+      transactionId,
+      accountId: account.id,
+      direction,
+      amount,
+      balanceAfter,
+    });
+  }
+
+  // Read WITHOUT a lock: only to check the accounts exist and to get the currency,
+  // which never changes. Balance and status are read later, from the locked rows.
+  private async findCurrency(movement: MoneyMovement): Promise<Currency> {
+    const accounts = await Promise.all(
+      accountIdsOf(movement).map((id) => this.accountService.getById(id)),
+    );
+    return accounts[0].currency; // the source's currency, or the target's for a deposit
+  }
+
+  private async createPendingOrReplay(request: NewTransaction): Promise<TransactionResult> {
+    try {
+      const transaction = await this.transactions.createPending(request);
+      return { transaction, replayed: false };
+    } catch (error) {
+      // The UNIQUE constraint on idempotency_key says: this key was used before.
+      if (isUniqueViolation(error, 'transactions_idempotency_key_unique')) {
+        return this.replay(request);
+      }
+      throw error;
+    }
+  }
+
+  // Same key again. Answer the way the first request was answered, without moving money.
+  private async replay(request: NewTransaction): Promise<TransactionResult> {
+    const existing = await this.transactions.findByIdempotencyKey(request.idempotencyKey);
+
+    if (!existing || !isSameRequest(existing, request)) {
+      throw new BusinessRuleError(
+        'IDEMPOTENCY_KEY_REUSED',
+        'This Idempotency-Key was already used for a different request',
+      );
+    }
+    if (existing.status === 'PENDING') {
+      throw new ConflictError(
+        'TRANSACTION_IN_PROGRESS',
+        'A request with this Idempotency-Key is still being processed, try again later',
+        { referenceNo: existing.referenceNo },
+      );
+    }
+    if (existing.status === 'FAILED') {
+      // failure_reason is only ever written by markFailed, with a FailureReason.
+      const reason = existing.failureReason as FailureReason;
+      throw failedTransactionError(reason, existing.referenceNo);
+    }
+    return { transaction: existing, replayed: true };
+  }
+}
+
+function accountIdsOf(movement: MoneyMovement): string[] {
+  return [movement.sourceAccountId, movement.targetAccountId].filter(
+    (id): id is string => id !== null,
+  );
+}
+
+// The same key must come with the same request. Otherwise the client has a bug.
+function isSameRequest(existing: Transaction, request: NewTransaction): boolean {
+  return (
+    existing.type === request.type &&
+    new Decimal(existing.amount).equals(request.amount) &&
+    existing.sourceAccountId === request.sourceAccountId &&
+    existing.targetAccountId === request.targetAccountId
+  );
+}
+
+// 422 with the reason and the reference number of the FAILED transaction.
+function failedTransactionError(reason: FailureReason, referenceNo: string): BusinessRuleError {
+  return new BusinessRuleError(reason, FAILURE_MESSAGES[reason], { referenceNo });
+}

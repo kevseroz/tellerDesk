@@ -5,6 +5,10 @@ import { AccountService } from './modules/accounts/account.service';
 import { CustomerController } from './modules/customers/customer.controller';
 import { CustomerRepository } from './modules/customers/customer.repository';
 import { CustomerService } from './modules/customers/customer.service';
+import { LedgerRepository } from './modules/transactions/ledger.repository';
+import { TransactionController } from './modules/transactions/transaction.controller';
+import { TransactionRepository } from './modules/transactions/transaction.repository';
+import { TransactionService } from './modules/transactions/transaction.service';
 
 // Composition root: the ONLY place where objects are created and connected.
 // Each class receives what it needs through its constructor (dependency injection),
@@ -14,12 +18,22 @@ import { CustomerService } from './modules/customers/customer.service';
 export function createContainer(db: Knex) {
   const customerRepository = new CustomerRepository(db);
   const accountRepository = new AccountRepository(db);
+  const transactionRepository = new TransactionRepository(db);
+  const ledgerRepository = new LedgerRepository();
 
   const customerService = new CustomerService(customerRepository);
   const accountService = new AccountService(accountRepository, customerService);
+  const transactionService = new TransactionService(
+    db,
+    transactionRepository,
+    ledgerRepository,
+    accountRepository,
+    accountService,
+  );
 
   return {
     customerController: new CustomerController(customerService),
     accountController: new AccountController(accountService),
+    transactionController: new TransactionController(transactionService),
   };
 }
