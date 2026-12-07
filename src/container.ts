@@ -1,0 +1,25 @@
+import type { Knex } from 'knex';
+import { AccountController } from './modules/accounts/account.controller';
+import { AccountRepository } from './modules/accounts/account.repository';
+import { AccountService } from './modules/accounts/account.service';
+import { CustomerController } from './modules/customers/customer.controller';
+import { CustomerRepository } from './modules/customers/customer.repository';
+import { CustomerService } from './modules/customers/customer.service';
+
+// Composition root: the ONLY place where objects are created and connected.
+// Each class receives what it needs through its constructor (dependency injection),
+// so no class creates its own dependencies, and tests can pass different ones.
+//
+//   db -> repositories -> services -> controllers
+export function createContainer(db: Knex) {
+  const customerRepository = new CustomerRepository(db);
+  const accountRepository = new AccountRepository(db);
+
+  const customerService = new CustomerService(customerRepository);
+  const accountService = new AccountService(accountRepository, customerService);
+
+  return {
+    customerController: new CustomerController(customerService),
+    accountController: new AccountController(accountService),
+  };
+}

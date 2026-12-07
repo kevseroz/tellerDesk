@@ -80,7 +80,7 @@ describe('API key', () => {
     expect(res.status).toBe(401);
   });
 
-  it('lets a correct key through (here to a 404, no routes exist yet)', async () => {
+  it('lets a correct key through (to the normal 404 for an unknown route)', async () => {
     const res = await request(app).get('/api/does-not-exist').set('X-API-Key', config.apiKey);
 
     expect(res.status).toBe(404);

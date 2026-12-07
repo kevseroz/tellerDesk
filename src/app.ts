@@ -1,6 +1,9 @@
 import express, { type Express } from 'express';
 import type { Knex } from 'knex';
 import type { Logger } from 'pino';
+import { createContainer } from './container';
+import { accountRoutes } from './modules/accounts/account.routes';
+import { customerRoutes } from './modules/customers/customer.routes';
 import { apiKeyAuth } from './shared/middlewares/api-key-auth';
 import { errorHandler, notFoundHandler } from './shared/middlewares/error-handler';
 import { requestLogger } from './shared/middlewares/request-logger';
@@ -33,8 +36,10 @@ export function createApp({ apiKey, logger, db }: AppDeps): Express {
 
   // 3. Everything under /api needs the API key. The key is checked BEFORE the
   //    body is parsed, so we spend no work on requests from unknown clients.
+  const { customerController, accountController } = createContainer(db);
   const api = express.Router();
-  // Feature routers (customers, accounts, transactions, reports) are mounted here.
+  api.use(customerRoutes(customerController));
+  api.use(accountRoutes(accountController));
   app.use('/api', apiKeyAuth(apiKey), express.json(), api);
 
   // 4. Nothing matched -> 404. Must come after all routes.
