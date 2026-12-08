@@ -1,6 +1,6 @@
 import { createBrowserRouter, Navigate } from 'react-router';
 import { AppLayout } from './components/app-layout';
-import { CustomersPage } from './pages/customers-page';
+import { CustomersPage } from './features/customers/customers-page';
 import { NotFoundPage } from './pages/not-found-page';
 import { ReportsPage } from './pages/reports-page';
 import { RouteErrorPage } from './pages/route-error-page';

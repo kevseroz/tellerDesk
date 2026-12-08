@@ -3,7 +3,10 @@ import type { ComponentProps } from 'react';
 // A few line icons (Lucide style: 24px grid, 1.75 stroke), inline so there is no icon library.
 // They are decorative: the text next to them says the same thing, so they're hidden from
 // screen readers. An icon-only button must get its own aria-label.
-function Icon({ className = 'size-4', children, ...props }: ComponentProps<'svg'>) {
+function Icon({ className = '', children, ...props }: ComponentProps<'svg'>) {
+  // 16px unless the caller chose a size (e.g. "size-5"). Other classes, like a margin or a
+  // position, don't remove the size: an <svg> without a size is drawn 300px wide.
+  const size = /\bsize-/.test(className) ? '' : 'size-4';
   return (
     <svg
       aria-hidden="true"
@@ -13,7 +16,7 @@ function Icon({ className = 'size-4', children, ...props }: ComponentProps<'svg'
       strokeWidth={1.75}
       strokeLinecap="round"
       strokeLinejoin="round"
-      className={`shrink-0 ${className}`}
+      className={`shrink-0 ${size} ${className}`}
       {...props}
     >
       {children}
@@ -58,6 +61,60 @@ export function LogOutIcon(props: ComponentProps<'svg'>) {
       <path d="m16 17 5-5-5-5" />
       <path d="M21 12H9" />
       <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+    </Icon>
+  );
+}
+
+export function CheckIcon(props: ComponentProps<'svg'>) {
+  return (
+    <Icon {...props}>
+      <path d="M21.8 10A10 10 0 1 1 17 3.34" />
+      <path d="m9 11 3 3L22 4" />
+    </Icon>
+  );
+}
+
+export function ChevronLeftIcon(props: ComponentProps<'svg'>) {
+  return (
+    <Icon {...props}>
+      <path d="m15 18-6-6 6-6" />
+    </Icon>
+  );
+}
+
+export function ChevronRightIcon(props: ComponentProps<'svg'>) {
+  return (
+    <Icon {...props}>
+      <path d="m9 18 6-6-6-6" />
+    </Icon>
+  );
+}
+
+export function PlusIcon(props: ComponentProps<'svg'>) {
+  return (
+    <Icon {...props}>
+      <path d="M5 12h14" />
+      <path d="M12 5v14" />
+    </Icon>
+  );
+}
+
+export function SearchIcon(props: ComponentProps<'svg'>) {
+  return (
+    <Icon {...props}>
+      <circle cx="11" cy="11" r="8" />
+      <path d="m21 21-4.3-4.3" />
+    </Icon>
+  );
+}
+
+export function UsersIcon(props: ComponentProps<'svg'>) {
+  return (
+    <Icon {...props}>
+      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+      <circle cx="9" cy="7" r="4" />
+      <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
     </Icon>
   );
 }

@@ -82,6 +82,21 @@ export function errorMessage(error: unknown): string {
   return 'Something unexpected went wrong.';
 }
 
+// The per-field messages of a 400 VALIDATION_ERROR, as { fieldName: message }.
+// The API sends them as details: [{ path: 'email', message: '...' }].
+export function fieldErrorsFrom(error: unknown): Record<string, string> {
+  if (!(error instanceof ApiError) || error.code !== 'VALIDATION_ERROR') return {};
+  if (!Array.isArray(error.details)) return {};
+
+  const fields: Record<string, string> = {};
+  for (const issue of error.details) {
+    if (typeof issue?.path === 'string' && typeof issue?.message === 'string' && issue.path) {
+      fields[issue.path] ??= issue.message; // keep the first message per field
+    }
+  }
+  return fields;
+}
+
 // { page: 2, search: undefined } -> "?page=2". Empty values are left out.
 function toQueryString(query: Record<string, QueryValue> = {}): string {
   const params = new URLSearchParams();

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { getApiKey, saveApiKey, wasApiKeyRejected } from './api-key';
-import { ApiError, apiRequest, errorMessage } from './client';
+import { ApiError, apiRequest, errorMessage, fieldErrorsFrom } from './client';
 
 // Replaces the browser's fetch with a fake that answers with the given status and body.
 function fakeFetch(status: number, body?: unknown) {
@@ -125,5 +125,24 @@ describe('errorMessage', () => {
 
   it('has a fallback for errors that are not from the API', () => {
     expect(errorMessage(new Error('boom'))).toBe('Something unexpected went wrong.');
+  });
+});
+
+describe('fieldErrorsFrom', () => {
+  it("turns the API's validation details into one message per field", () => {
+    const error = new ApiError(400, 'VALIDATION_ERROR', 'Request is invalid', [
+      { path: 'email', message: 'Invalid email address' },
+      { path: 'email', message: 'Too long' },
+      { path: 'phone', message: 'Invalid phone number' },
+    ]);
+    expect(fieldErrorsFrom(error)).toEqual({
+      email: 'Invalid email address',
+      phone: 'Invalid phone number',
+    });
+  });
+
+  it('returns nothing for other errors', () => {
+    expect(fieldErrorsFrom(new ApiError(409, 'EMAIL_ALREADY_EXISTS', 'x'))).toEqual({});
+    expect(fieldErrorsFrom(new Error('boom'))).toEqual({});
   });
 });

@@ -3,6 +3,7 @@ import { forgetApiKey } from '../api/api-key';
 import { queryClient } from '../api/query-client';
 import { LogOutIcon } from './icons';
 import { Logo } from './logo';
+import { Toaster } from './toaster';
 import { Button } from './ui/button';
 
 const NAV_ITEMS = [
@@ -61,6 +62,7 @@ export function AppLayout() {
       <main id="main" className="mx-auto max-w-6xl px-4 pt-6 pb-16 sm:px-6">
         <Outlet />
       </main>
+      <Toaster />
     </div>
   );
 }
