@@ -1,6 +1,7 @@
 import type { Knex } from 'knex';
 import type { Currency } from '../accounts/account.schemas';
 import type { TransactionType } from '../transactions/transaction.repository';
+import { whereInDateRange } from '../../shared/date-range';
 import { formatAmount } from '../../shared/money';
 import type { Page } from '../../shared/pagination';
 import type { AccountHistoryQuery } from './history.schemas';
@@ -59,8 +60,6 @@ const SORT_COLUMNS = {
   amount: 'l.amount',
 } as const;
 
-const ONE_DAY_MS = 24 * 60 * 60 * 1000;
-
 export class HistoryRepository {
   constructor(private readonly db: Knex) {}
 
@@ -77,13 +76,7 @@ export class HistoryRepository {
     const filtered = this.db('ledger_entries as l')
       .where('l.account_id', accountId)
       .modify((qb) => {
-        if (query.from) {
-          qb.where('l.created_at', '>=', startOfDay(query.from));
-        }
-        if (query.to) {
-          // "to" includes the whole day: everything before the start of the NEXT day.
-          qb.where('l.created_at', '<', new Date(startOfDay(query.to).getTime() + ONE_DAY_MS));
-        }
+        whereInDateRange(qb, 'l.created_at', query);
         if (query.type) {
           // "entries whose transaction has this type"
           qb.whereIn(
@@ -127,9 +120,4 @@ export class HistoryRepository {
 
     return { items: rows.map(toHistoryEntry), total: Number(counted?.total ?? 0) };
   }
-}
-
-// "2026-12-07" -> 2026-12-07T00:00:00Z (all dates in this API are UTC).
-function startOfDay(day: string): Date {
-  return new Date(`${day}T00:00:00Z`);
 }

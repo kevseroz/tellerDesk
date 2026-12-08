@@ -8,6 +8,9 @@ import { CustomerService } from './modules/customers/customer.service';
 import { HistoryController } from './modules/history/history.controller';
 import { HistoryRepository } from './modules/history/history.repository';
 import { HistoryService } from './modules/history/history.service';
+import { ReportController } from './modules/reports/report.controller';
+import { ReportRepository } from './modules/reports/report.repository';
+import { ReportService } from './modules/reports/report.service';
 import { LedgerRepository } from './modules/transactions/ledger.repository';
 import { TransactionController } from './modules/transactions/transaction.controller';
 import { TransactionRepository } from './modules/transactions/transaction.repository';
@@ -24,6 +27,7 @@ export function createContainer(db: Knex) {
   const transactionRepository = new TransactionRepository(db);
   const ledgerRepository = new LedgerRepository(db);
   const historyRepository = new HistoryRepository(db);
+  const reportRepository = new ReportRepository(db);
 
   const customerService = new CustomerService(customerRepository);
   const accountService = new AccountService(accountRepository, customerService);
@@ -35,11 +39,13 @@ export function createContainer(db: Knex) {
     accountService,
   );
   const historyService = new HistoryService(historyRepository, accountService);
+  const reportService = new ReportService(reportRepository, accountService);
 
   return {
     customerController: new CustomerController(customerService),
     accountController: new AccountController(accountService),
     transactionController: new TransactionController(transactionService),
     historyController: new HistoryController(historyService),
+    reportController: new ReportController(reportService),
   };
 }

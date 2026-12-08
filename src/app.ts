@@ -5,6 +5,7 @@ import { createContainer } from './container';
 import { accountRoutes } from './modules/accounts/account.routes';
 import { customerRoutes } from './modules/customers/customer.routes';
 import { historyRoutes } from './modules/history/history.routes';
+import { reportRoutes } from './modules/reports/report.routes';
 import { transactionRoutes } from './modules/transactions/transaction.routes';
 import { apiKeyAuth } from './shared/middlewares/api-key-auth';
 import { errorHandler, notFoundHandler } from './shared/middlewares/error-handler';
@@ -38,13 +39,19 @@ export function createApp({ apiKey, logger, db }: AppDeps): Express {
 
   // 3. Everything under /api needs the API key. The key is checked BEFORE the
   //    body is parsed, so we spend no work on requests from unknown clients.
-  const { customerController, accountController, transactionController, historyController } =
-    createContainer(db);
+  const {
+    customerController,
+    accountController,
+    transactionController,
+    historyController,
+    reportController,
+  } = createContainer(db);
   const api = express.Router();
   api.use(customerRoutes(customerController));
   api.use(accountRoutes(accountController));
   api.use(transactionRoutes(transactionController));
   api.use(historyRoutes(historyController));
+  api.use(reportRoutes(reportController));
   app.use('/api', apiKeyAuth(apiKey), express.json(), api);
 
   // 4. Nothing matched -> 404. Must come after all routes.

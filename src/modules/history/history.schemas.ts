@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { dateRangeFields, invalidDateRangeError, isValidDateRange } from '../../shared/date-range';
 import { Decimal } from '../../shared/money';
 import { paginationQuerySchema } from '../../shared/pagination';
 
@@ -15,24 +16,16 @@ const filterAmount = z.string().regex(/^\d{1,15}(\.\d{1,2})?$/, {
   abort: true,
 });
 
-// A day like "2026-12-07". Both ends of the range are included (the whole day), in UTC.
-const day = z.iso.date({ message: 'Date must look like 2026-12-07', abort: true });
-
 export const accountHistoryQuerySchema = paginationQuerySchema
   .extend({
-    from: day.optional(),
-    to: day.optional(),
+    ...dateRangeFields,
     type: z.enum(['DEPOSIT', 'WITHDRAWAL', 'TRANSFER']).optional(),
     minAmount: filterAmount.optional(),
     maxAmount: filterAmount.optional(),
     sortBy: z.enum(HISTORY_SORT_FIELDS).default('createdAt'),
     sortOrder: z.enum(['asc', 'desc']).default('desc'), // newest first by default
   })
-  // "YYYY-MM-DD" strings sort the same way as the dates, so < works on them.
-  .refine((q) => !q.from || !q.to || q.from <= q.to, {
-    message: '"from" must be on or before "to"',
-    path: ['from'],
-  })
+  .refine(isValidDateRange, invalidDateRangeError)
   .refine(
     (q) => !q.minAmount || !q.maxAmount || new Decimal(q.minAmount).lessThanOrEqualTo(q.maxAmount),
     { message: '"minAmount" must not be greater than "maxAmount"', path: ['minAmount'] },
