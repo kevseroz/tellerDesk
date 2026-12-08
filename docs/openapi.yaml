@@ -219,6 +219,40 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/accounts:
+    get:
+      tags: [Accounts]
+      summary: Search accounts by owner name or account number
+      description: >
+        For picking the receiver of a transfer. Letters search the owner's name, digits
+        search any part of the account number (spaces are ignored). Returns at most 10
+        accounts, passive ones included, without balances.
+      parameters:
+        - name: search
+          in: query
+          required: true
+          description: Part of the owner's name, or part of the account number. At least 2 characters.
+          schema: { type: string, minLength: 2, maxLength: 100 }
+        - name: currency
+          in: query
+          description: Only accounts in this currency.
+          schema: { $ref: '#/components/schemas/Currency' }
+      responses:
+        '200':
+          description: The matching accounts, sorted by owner name, at most 10.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    maxItems: 10
+                    items: { $ref: '#/components/schemas/AccountMatch' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
   /api/accounts/by-number/{accountNumber}:
     parameters:
       - name: accountNumber
@@ -725,6 +759,16 @@ components:
         status: { $ref: '#/components/schemas/AccountStatus' }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    AccountMatch:
+      type: object
+      required: [id, accountNumber, currency, status, customerId, customerName]
+      properties:
+        id: { type: string, format: uuid }
+        accountNumber: { type: string, pattern: '^\d{10}$', examples: ['1000000005'] }
+        currency: { $ref: '#/components/schemas/Currency' }
+        status: { $ref: '#/components/schemas/AccountStatus' }
+        customerId: { type: string, format: uuid }
+        customerName: { type: string, examples: ['Elif Kaya'] }
     CreateAccountRequest:
       type: object
       properties:

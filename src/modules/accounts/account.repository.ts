@@ -1,6 +1,7 @@
 import type { Knex } from 'knex';
 import { formatAmount } from '../../shared/money';
-import type { AccountStatus, Currency } from './account.schemas';
+import { escapeLike } from '../../shared/pagination';
+import type { AccountStatus, Currency, SearchAccountsQuery } from './account.schemas';
 
 export type Account = {
   id: string;
@@ -12,6 +13,18 @@ export type Account = {
   createdAt: Date;
   updatedAt: Date;
 };
+
+// A search result: who owns the account, without its balance (not needed to pick it).
+export type AccountMatch = {
+  id: string;
+  accountNumber: string;
+  currency: Currency;
+  status: AccountStatus;
+  customerId: string;
+  customerName: string;
+};
+
+export const ACCOUNT_SEARCH_LIMIT = 10;
 
 type AccountRow = {
   id: string;
@@ -72,6 +85,48 @@ export class AccountRepository {
       ]);
 
     return rows.map(toAccount);
+  }
+
+  // Text finds the owner's name; digits find any part of the account number ("05" is
+  // enough). One query with a JOIN: the other modules only read customers through the
+  // customer service, but a search across both tables would otherwise be one request per
+  // account. %...% can't use a normal index: fine at this size; a big bank would add a
+  // trigram (pg_trgm) index.
+  async search(query: SearchAccountsQuery): Promise<AccountMatch[]> {
+    const digits = query.search.replace(/\s/g, '');
+    const byNumber = /^\d+$/.test(digits);
+    // A parameter (not string concatenation), so no SQL injection.
+    const pattern = `%${escapeLike(byNumber ? digits : query.search)}%`;
+
+    const rows: Array<{
+      id: string;
+      account_number: string;
+      currency: Currency;
+      status: AccountStatus;
+      customer_id: string;
+      full_name: string;
+    }> = await this.db('accounts as a')
+      .join('customers as c', 'c.id', 'a.customer_id')
+      .select('a.id', 'a.account_number', 'a.currency', 'a.status', 'a.customer_id', 'c.full_name')
+      .modify((qb) => {
+        if (byNumber) qb.whereLike('a.account_number', pattern);
+        else qb.whereILike('c.full_name', pattern);
+        if (query.currency) qb.where('a.currency', query.currency);
+      })
+      .orderBy([
+        { column: 'c.full_name', order: 'asc' },
+        { column: 'a.account_number', order: 'asc' },
+      ])
+      .limit(ACCOUNT_SEARCH_LIMIT);
+
+    return rows.map((row) => ({
+      id: row.id,
+      accountNumber: row.account_number,
+      currency: row.currency,
+      status: row.status,
+      customerId: row.customer_id,
+      customerName: row.full_name,
+    }));
   }
 
   // Reads the account AND locks its row until the DB transaction ends (commit or rollback).

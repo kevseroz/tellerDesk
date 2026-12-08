@@ -19,6 +19,15 @@ export const accountNumberParamsSchema = z.object({
   accountNumber: z.string().regex(/^\d{10}$/, 'Account number must be 10 digits'),
 });
 
+// GET /api/accounts?search=elif&currency=EUR: find the receiver of a transfer.
+// At least 2 characters, so one letter can't list the whole bank.
+export const searchAccountsQuerySchema = z.object({
+  search: z.string().trim().min(2, 'Type at least 2 characters').max(100),
+  currency: z.enum(SUPPORTED_CURRENCIES).optional(),
+});
+
+export type SearchAccountsQuery = z.infer<typeof searchAccountsQuerySchema>;
+
 // There is no "balance" field on purpose: a new account always starts at 0.
 // Money only comes in through a deposit, so every lira of a balance has a
 // ledger entry that explains it. (Unknown fields like "balance" are dropped by Zod.)

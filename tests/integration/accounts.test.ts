@@ -143,6 +143,96 @@ describe('GET /api/accounts/by-number/:accountNumber', () => {
   });
 });
 
+describe('GET /api/accounts?search=', () => {
+  // Test files share one database: a made-up word in the name keeps these results ours.
+  const word = `Zx${randomUUID().slice(0, 8)}`;
+  let owner: { id: string };
+
+  beforeAll(async () => {
+    const res = await api
+      .post('/api/customers')
+      .send({ fullName: `Ayla ${word}`, email: uniqueEmail() });
+    owner = res.body;
+  });
+
+  async function openFor(currency: string) {
+    const res = await api.post(`/api/customers/${owner.id}/accounts`).send({ currency });
+    return res.body;
+  }
+
+  it('finds accounts by part of the owner name, not case-sensitive, with the name', async () => {
+    const euro = await openFor('EUR');
+
+    const res = await api.get('/api/accounts').query({ search: word.toLowerCase() });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toContainEqual({
+      id: euro.id,
+      accountNumber: euro.accountNumber,
+      currency: 'EUR',
+      status: 'ACTIVE',
+      customerId: owner.id,
+      customerName: `Ayla ${word}`,
+    });
+    expect(res.body.data[0]).not.toHaveProperty('balance');
+  });
+
+  it('keeps only the asked currency', async () => {
+    await openFor('USD');
+    await openFor('TRY');
+
+    const res = await api.get('/api/accounts').query({ search: word, currency: 'USD' });
+
+    expect(res.body.data.length).toBeGreaterThan(0);
+    expect(res.body.data.every((match: { currency: string }) => match.currency === 'USD')).toBe(
+      true,
+    );
+  });
+
+  it('finds an account by its number written with spaces, as the UI shows it', async () => {
+    const account = await openFor('TRY');
+    const n: string = account.accountNumber; // "1000000123" -> "1000 0001 23"
+    const spaced = `${n.slice(0, 4)} ${n.slice(4, 8)} ${n.slice(8)}`;
+
+    const res = await api.get('/api/accounts').query({ search: spaced });
+
+    expect(res.body.data.map((match: { id: string }) => match.id)).toEqual([account.id]);
+  });
+
+  it('finds accounts by any part of the number', async () => {
+    const res = await api.get('/api/accounts').query({ search: '0 5' });
+
+    expect(res.body.data.length).toBeGreaterThan(0);
+    for (const match of res.body.data) expect(match.accountNumber).toContain('05');
+  });
+
+  it('treats % and _ as plain characters', async () => {
+    const res = await api.get('/api/accounts').query({ search: '%_' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual([]);
+  });
+
+  it('returns at most 10 accounts', async () => {
+    const res = await api.get('/api/accounts').query({ search: '10' }); // every number has "10"
+
+    expect(res.body.data.length).toBeLessThanOrEqual(10);
+  });
+
+  it('rejects a search shorter than 2 characters', async () => {
+    const res = await api.get('/api/accounts').query({ search: 'a' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('rejects an unknown currency', async () => {
+    const res = await api.get('/api/accounts').query({ search: word, currency: 'GBP' });
+
+    expect(res.status).toBe(400);
+  });
+});
+
 describe('PATCH /api/accounts/:id/status', () => {
   it('makes an account PASSIVE and ACTIVE again', async () => {
     const account = await openAccount();

@@ -4,6 +4,7 @@ import {
   accountNumberParamsSchema,
   createAccountSchema,
   customerIdParamsSchema,
+  searchAccountsQuerySchema,
   updateAccountStatusSchema,
 } from './account.schemas';
 import type { AccountService } from './account.service';
@@ -22,6 +23,11 @@ export class AccountController {
   listByCustomer: RequestHandler = async (req, res) => {
     const { customerId } = customerIdParamsSchema.parse(req.params);
     res.json({ data: await this.accounts.listByCustomer(customerId) });
+  };
+
+  search: RequestHandler = async (req, res) => {
+    const query = searchAccountsQuerySchema.parse(req.query);
+    res.json({ data: await this.accounts.search(query) });
   };
 
   getById: RequestHandler = async (req, res) => {

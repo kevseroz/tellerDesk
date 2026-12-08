@@ -1,7 +1,7 @@
 import { NotFoundError } from '../../shared/errors';
 import type { CustomerService } from '../customers/customer.service';
-import type { Account, AccountRepository } from './account.repository';
-import type { AccountStatus, CreateAccountInput } from './account.schemas';
+import type { Account, AccountMatch, AccountRepository } from './account.repository';
+import type { AccountStatus, CreateAccountInput, SearchAccountsQuery } from './account.schemas';
 
 export class AccountService {
   constructor(
@@ -36,6 +36,12 @@ export class AccountService {
       throw new NotFoundError('Account', accountNumber);
     }
     return account;
+  }
+
+  // Passive accounts are found too: the form says why they can't receive money,
+  // instead of acting as if they didn't exist.
+  async search(query: SearchAccountsQuery): Promise<AccountMatch[]> {
+    return this.accounts.search(query);
   }
 
   // A PASSIVE account can still be viewed, but cannot send or receive money.
