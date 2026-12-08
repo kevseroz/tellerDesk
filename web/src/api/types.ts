@@ -72,3 +72,48 @@ export type Transaction = {
   amount: string;
   currency: Currency;
 };
+
+// ---- Reports (GET /api/reports/...). Money stays a string, like everywhere else.
+
+export type PeriodKind = 'day' | 'week' | 'month';
+
+export type FailureReason =
+  'INSUFFICIENT_FUNDS' | 'SOURCE_ACCOUNT_PASSIVE' | 'TARGET_ACCOUNT_PASSIVE' | 'CURRENCY_MISMATCH';
+
+// One currency's totals. In = deposits, out = withdrawals; transfers stay inside the bank.
+export type CurrencySummary = {
+  currency: Currency;
+  totalIn: string;
+  totalOut: string;
+  net: string;
+  transferTotal: string;
+  depositCount: number;
+  withdrawalCount: number;
+  transferCount: number;
+};
+
+// One period (its first day) of one currency. Only periods with transactions are sent.
+export type PeriodRow = {
+  period: string; // "2026-12-07"
+  currency: Currency;
+  transactionCount: number;
+  successCount: number;
+  failedCount: number;
+  totalIn: string;
+  totalOut: string;
+  transferTotal: string;
+};
+
+export type StatusCounts = {
+  total: number;
+  success: number;
+  failed: number;
+  pending: number;
+  successRate: number | null; // percent, null when nothing has finished
+};
+
+export type StatusReport = {
+  overall: StatusCounts;
+  byType: (StatusCounts & { type: TransactionType })[];
+  failureReasons: { reason: FailureReason; count: number }[];
+};

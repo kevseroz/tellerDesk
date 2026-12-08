@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { accountKeys } from './accounts';
+import { reportKeys } from './reports';
 import { apiRequest } from './client';
 import type { Transaction } from './types';
 
@@ -25,7 +26,12 @@ export function useMoveMoney() {
         headers: { 'Idempotency-Key': idempotencyKey },
       }),
     // Settled = success or error. A refused request is recorded as FAILED, and after an
-    // unclear error the money may have moved after all: refresh balances and histories.
-    onSettled: () => queryClient.invalidateQueries({ queryKey: accountKeys.all }),
+    // unclear error the money may have moved after all: refresh balances, histories and
+    // the reports.
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: accountKeys.all }),
+        queryClient.invalidateQueries({ queryKey: reportKeys.all }),
+      ]),
   });
 }

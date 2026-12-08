@@ -4,7 +4,6 @@ import { AccountRedirect } from './features/accounts/account-redirect';
 import { CustomerDetailPage } from './features/customers/customer-detail-page';
 import { CustomersPage } from './features/customers/customers-page';
 import { NotFoundPage } from './pages/not-found-page';
-import { ReportsPage } from './pages/reports-page';
 import { RouteErrorPage } from './pages/route-error-page';
 
 // URL -> page. Every page is shown inside AppLayout (header + navigation).
@@ -12,6 +11,13 @@ export const router = createBrowserRouter([
   {
     path: '/',
     element: <AppLayout />,
+    // Opening /reports directly: its code (lazy, below) is fetched before the first
+    // render. For that moment there's only a quiet "Loading…" for screen readers.
+    hydrateFallbackElement: (
+      <p role="status" className="sr-only">
+        Loading…
+      </p>
+    ),
     children: [
       {
         // A route without a path that only catches errors: when a page crashes,
@@ -25,7 +31,15 @@ export const router = createBrowserRouter([
           { path: 'customers/:customerId', element: <CustomerDetailPage /> },
           { path: 'customers/:customerId/accounts/:accountId', element: <CustomerDetailPage /> },
           { path: 'accounts/:accountId', element: <AccountRedirect /> },
-          { path: 'reports', element: <ReportsPage /> },
+          // Loaded only when Reports is opened: the chart library is big, and the
+          // customer pages don't need it.
+          {
+            path: 'reports',
+            lazy: () =>
+              import('./features/reports/reports-page').then((module) => ({
+                Component: module.ReportsPage,
+              })),
+          },
           { path: '*', element: <NotFoundPage /> },
         ],
       },

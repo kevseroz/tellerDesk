@@ -12,6 +12,19 @@ export function formatDate(iso: string): string {
   return dateFormat.format(new Date(iso));
 }
 
+const dayFormat = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+
+// A day without a time, as the API sends it in reports: "2026-12-07" -> "7 Dec 2026".
+// timeZone UTC: "2026-12-07" means that day in UTC; in the user's zone it could fall on the 6th.
+export function formatDay(day: string): string {
+  return dayFormat.format(new Date(`${day}T00:00:00Z`));
+}
+
 const timeFormat = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
 
 // "2026-12-08T06:29:17.052Z" -> "09:29" (in the user's time zone)

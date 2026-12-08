@@ -31,6 +31,10 @@
   --color-green: oklch(0.47 0.12 148);
   --color-green-bg: oklch(0.955 0.045 148);
 
+  /* Chart series (validated with the dataviz palette script: lightness, chroma, CVD). */
+  --color-chart-in: oklch(0.47 0.12 148); /* = green: money in, as everywhere else */
+  --color-chart-out: oklch(0.74 0.15 122); /* lime-olive: money out */
+
   --color-warn: oklch(0.78 0.14 75);
   --color-warn-bg: oklch(0.96 0.045 85);
   --color-warn-ink: oklch(0.42 0.09 70);

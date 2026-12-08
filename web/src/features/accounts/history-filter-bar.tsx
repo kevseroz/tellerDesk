@@ -101,10 +101,10 @@ export function HistoryFilterBar({ query, onApply, onClear, canClear }: Props) {
 
 type FieldProps = ComponentProps<'input'> & { label: string; error?: string };
 
-// A small labelled filter input, with its error under it. The error is outside the
+// A small labelled filter input, with its error under it (also used by the Reports page). The error is outside the
 // <label>: inside, it would become part of the field's name ("Min amount Use a number…").
 // aria-describedby links it instead, so it's read as a description after the name.
-function FilterField({ label, error, className = '', ...input }: FieldProps) {
+export function FilterField({ label, error, className = '', ...input }: FieldProps) {
   const id = useId();
   const errorId = `${id}-error`;
   return (
