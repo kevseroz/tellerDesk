@@ -1,3 +1,6 @@
+# docker compose up --build  ->  database + API on http://localhost:3000 (docs: /docs)
+# docker compose up -d db    ->  only the database, for local development (npm run dev)
+
 services:
   db:
     image: postgres:16-alpine
@@ -16,6 +19,25 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  api:
+    build: .
+    depends_on:
+      db:
+        # Wait until Postgres really accepts connections, not just until it started.
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      # "db" is the name of the database service: containers find each other by name.
+      DATABASE_URL: postgres://yui:yui@db:5432/yui
+      # For trying the project locally. A real deployment sets its own secret key.
+      API_KEY: ${API_KEY:-dev-api-key-change-me}
+      LOG_LEVEL: info
+    ports:
+      # Outside port can be changed: API_PORT=3001 docker compose up
+      - '${API_PORT:-3000}:3000'
+    restart: unless-stopped
 
 volumes:
   pgdata:

@@ -24,8 +24,11 @@ export function requestLogger(logger: Logger) {
     },
 
     // 5xx = our bug -> error. 4xx = client mistake -> warn. Everything else -> info.
-    customLogLevel(_req, res, error) {
+    // A successful /health is not logged: Docker calls it every 10 seconds, and those
+    // lines would bury the real ones. A failing /health (503) is still logged as an error.
+    customLogLevel(req, res, error) {
       if (error || res.statusCode >= 500) return 'error';
+      if (req.url === '/health') return 'silent';
       if (res.statusCode >= 400) return 'warn';
       return 'info';
     },
