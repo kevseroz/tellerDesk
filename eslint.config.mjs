@@ -4,7 +4,8 @@ import prettier from 'eslint-config-prettier';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig(
-  { ignores: ['dist', 'coverage', 'node_modules'] },
+  // web/ is the React app, with its own ESLint config (web/eslint.config.js).
+  { ignores: ['dist', 'coverage', 'node_modules', 'web'] },
   js.configs.recommended,
   tseslint.configs.recommended,
   {

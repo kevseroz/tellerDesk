@@ -1,0 +1,66 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/geist';
+
+/*
+ * The design tokens of the "Mint" direction (docs/ui-design.md).
+ * Every color in the app comes from here: Tailwind's own palette is switched off
+ * (--color-*: initial), so a class like bg-blue-500 simply doesn't exist.
+ * Each --color-x becomes classes like bg-x, text-x, border-x.
+ */
+@theme {
+  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+
+  --color-*: initial;
+  --color-white: oklch(1 0 0);
+  --color-bg: oklch(0.982 0.006 130);
+  --color-panel: oklch(1 0 0);
+  --color-hover: oklch(0.972 0.012 130);
+  --color-ink: oklch(0.23 0.03 150);
+  --color-muted: oklch(0.5 0.022 150);
+  --color-line: oklch(0.23 0.03 150 / 0.08);
+  --color-field: oklch(0.23 0.03 150 / 0.16);
+
+  /* Brand. Lime is never text on white (too light); text on lime is lime-ink. */
+  --color-lime: oklch(0.9 0.18 128);
+  --color-lime-soft: oklch(0.962 0.055 126);
+  --color-lime-ink: oklch(0.29 0.07 136);
+  --color-forest: oklch(0.32 0.065 152);
+  --color-forest-hover: oklch(0.4 0.06 152);
+
+  /* Money in: a deeper green than the brand lime, so it doesn't read as a button. */
+  --color-green: oklch(0.47 0.12 148);
+  --color-green-bg: oklch(0.955 0.045 148);
+
+  --color-warn: oklch(0.78 0.14 75);
+  --color-warn-bg: oklch(0.96 0.045 85);
+  --color-warn-ink: oklch(0.42 0.09 70);
+  --color-danger: oklch(0.53 0.19 27);
+  --color-danger-bg: oklch(0.96 0.03 27);
+
+  --color-disabled: oklch(0.94 0.006 130);
+  --color-disabled-ink: oklch(0.6 0.012 140);
+  --color-focus: oklch(0.3 0 0);
+  --color-scrim: oklch(0.23 0.03 150 / 0.35);
+
+  /* Depth from soft, layered shadows instead of hard borders. */
+  --shadow-elev:
+    0 0 0 1px oklch(0.23 0.03 150 / 0.06), 0 1px 3px oklch(0.23 0.03 150 / 0.05),
+    0 6px 16px -6px oklch(0.23 0.03 150 / 0.08);
+  --shadow-modal:
+    0 0 0 1px oklch(0.23 0.03 150 / 0.08), 0 20px 44px -14px oklch(0.23 0.03 150 / 0.32);
+}
+
+@layer base {
+  body {
+    @apply bg-bg font-sans text-ink antialiased;
+    font-synthesis: none; /* never fake a bold or italic the font doesn't have */
+  }
+
+  /* No double-tap zoom delay on touch screens. */
+  a,
+  button,
+  input,
+  select {
+    touch-action: manipulation;
+  }
+}
