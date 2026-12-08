@@ -1,0 +1,943 @@
+openapi: 3.1.0
+info:
+  title: YUI Financial Transactions API
+  version: 1.0.0
+  description: |
+    Customers, accounts, deposits, withdrawals and transfers, account history and reports.
+
+    **Authentication:** every `/api` request needs the `X-API-Key` header
+    (click **Authorize** above). `/health` is public.
+
+    **Money** is always a string with 2 decimals, e.g. `"100.50"`, never a JSON number
+    (a float could lose precision). Amounts are grouped by currency and never added
+    across currencies.
+
+    **Dates** in filters are days (`2026-12-07`), in UTC. Both `from` and `to` are included.
+
+    **Errors** always have the same shape:
+    ```json
+    { "error": { "code": "INSUFFICIENT_FUNDS", "message": "Account balance is not enough", "details": {} } }
+    ```
+    | Status | When |
+    |---|---|
+    | 400 `VALIDATION_ERROR` | The request is wrong (missing field, bad format). `details` lists each problem. |
+    | 401 `UNAUTHORIZED` | Missing or wrong API key. |
+    | 404 `NOT_FOUND` | The customer, account, transaction or route does not exist. |
+    | 409 | Clashes with existing data, e.g. `EMAIL_ALREADY_EXISTS`. |
+    | 422 | The request is valid, but a business rule says no, e.g. `INSUFFICIENT_FUNDS`. |
+    | 500 `INTERNAL_ERROR` | A bug on our side. No internal details are sent. |
+
+    Every response has an `X-Request-Id` header (sent back if the client gave a valid one),
+    which is also in the server logs.
+
+servers:
+  - url: /
+    description: This server
+
+security:
+  - ApiKey: []
+
+tags:
+  - name: Customers
+  - name: Accounts
+  - name: Transactions
+    description: |
+      Every money request needs an `Idempotency-Key` header (e.g. a new UUID per request).
+      Sending the same request again with the same key never moves the money twice.
+  - name: History
+  - name: Reports
+  - name: Health
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Is the service and its database up?
+      security: []
+      responses:
+        '200':
+          description: Everything is up.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, const: ok }
+                  database: { type: string, const: up }
+        '503':
+          description: The database cannot be reached.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, const: error }
+                  database: { type: string, const: down }
+
+  # ---------------------------------------------------------------- Customers
+  /api/customers:
+    post:
+      tags: [Customers]
+      summary: Create a customer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateCustomerRequest' }
+      responses:
+        '201':
+          description: Created. The `Location` header points to the new customer.
+          headers:
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Customer' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/EmailAlreadyExists' }
+    get:
+      tags: [Customers]
+      summary: List customers, newest first
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: search
+          in: query
+          description: Part of the name or email (not case-sensitive).
+          schema: { type: string, maxLength: 100 }
+      responses:
+        '200':
+          description: One page of customers.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Customer' }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/customers/{id}:
+    parameters:
+      - $ref: '#/components/parameters/CustomerId'
+    get:
+      tags: [Customers]
+      summary: Get a customer
+      responses:
+        '200':
+          description: The customer.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Customer' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Customers]
+      summary: Update a customer (only the fields sent)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateCustomerRequest' }
+      responses:
+        '200':
+          description: The updated customer.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Customer' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/EmailAlreadyExists' }
+
+  # ---------------------------------------------------------------- Accounts
+  /api/customers/{customerId}/accounts:
+    parameters:
+      - name: customerId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [Accounts]
+      summary: Open an account for a customer
+      description: |
+        A customer can have any number of accounts. A new account is ACTIVE, has a
+        10-digit account number and a balance of 0. Money only comes in with a deposit.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateAccountRequest' }
+      responses:
+        '201':
+          description: Created. The `Location` header points to the new account.
+          headers:
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Account' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    get:
+      tags: [Accounts]
+      summary: List a customer's accounts, oldest first
+      responses:
+        '200':
+          description: All accounts of the customer.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Account' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/accounts/{id}:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+    get:
+      tags: [Accounts]
+      summary: Get an account and its current balance
+      responses:
+        '200':
+          description: The account.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Account' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/accounts/{id}/status:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+    patch:
+      tags: [Accounts]
+      summary: Make an account active or passive
+      description: A PASSIVE account can still be viewed, but cannot send or receive money.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { $ref: '#/components/schemas/AccountStatus' }
+      responses:
+        '200':
+          description: The updated account.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Account' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ---------------------------------------------------------------- Transactions
+  /api/transactions/deposit:
+    post:
+      tags: [Transactions]
+      summary: Put money into an account
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [accountId, amount]
+              properties:
+                accountId: { type: string, format: uuid }
+                amount: { $ref: '#/components/schemas/AmountInput' }
+                description: { $ref: '#/components/schemas/DescriptionInput' }
+      responses:
+        '201': { $ref: '#/components/responses/TransactionCreated' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/TransactionInProgress' }
+        '422': { $ref: '#/components/responses/TransactionRejected' }
+
+  /api/transactions/withdraw:
+    post:
+      tags: [Transactions]
+      summary: Take money out of an account
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [accountId, amount]
+              properties:
+                accountId: { type: string, format: uuid }
+                amount: { $ref: '#/components/schemas/AmountInput' }
+                description: { $ref: '#/components/schemas/DescriptionInput' }
+      responses:
+        '201': { $ref: '#/components/responses/TransactionCreated' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/TransactionInProgress' }
+        '422': { $ref: '#/components/responses/TransactionRejected' }
+
+  /api/transactions/transfer:
+    post:
+      tags: [Transactions]
+      summary: Move money from one account to another
+      description: Both accounts must be ACTIVE and have the same currency (no conversion).
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sourceAccountId, targetAccountId, amount]
+              properties:
+                sourceAccountId: { type: string, format: uuid }
+                targetAccountId:
+                  type: string
+                  format: uuid
+                  description: Must be different from sourceAccountId.
+                amount: { $ref: '#/components/schemas/AmountInput' }
+                description: { $ref: '#/components/schemas/DescriptionInput' }
+      responses:
+        '201': { $ref: '#/components/responses/TransactionCreated' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/TransactionInProgress' }
+        '422': { $ref: '#/components/responses/TransactionRejected' }
+
+  /api/transactions/{referenceNo}:
+    get:
+      tags: [Transactions]
+      summary: Transaction detail, with its ledger entries
+      parameters:
+        - name: referenceNo
+          in: path
+          required: true
+          schema: { type: string, pattern: '^TRX-\d{8}-\d{8}$', examples: [TRX-20261207-00000042] }
+      responses:
+        '200':
+          description: The transaction and what it did to each account.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Transaction'
+                  - type: object
+                    required: [entries]
+                    properties:
+                      entries:
+                        description: SUCCESS has 1 entry (deposit, withdrawal) or 2 (transfer). PENDING and FAILED have none.
+                        type: array
+                        items: { $ref: '#/components/schemas/LedgerEntry' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ---------------------------------------------------------------- History
+  /api/accounts/{id}/transactions:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+    get:
+      tags: [History]
+      summary: Account history (statement), filtered, sorted and paginated
+      description: |
+        One line per change to the account's balance, read from the ledger.
+        Failed attempts moved no money, so they are not listed
+        (see the transaction detail and the status report).
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - name: type
+          in: query
+          schema: { $ref: '#/components/schemas/TransactionType' }
+        - name: minAmount
+          in: query
+          description: Included.
+          schema: { $ref: '#/components/schemas/FilterAmount' }
+        - name: maxAmount
+          in: query
+          description: Included. Must not be less than minAmount.
+          schema: { $ref: '#/components/schemas/FilterAmount' }
+        - name: sortBy
+          in: query
+          schema: { type: string, enum: [createdAt, amount], default: createdAt }
+        - name: sortOrder
+          in: query
+          schema: { type: string, enum: [asc, desc], default: desc }
+      responses:
+        '200':
+          description: One page of the history.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/HistoryEntry' }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ---------------------------------------------------------------- Reports
+  /api/reports/summary:
+    get:
+      tags: [Reports]
+      summary: Total money in and out, per currency
+      description: |
+        SUCCESS transactions only. In = deposits, out = withdrawals.
+        Transfers move money inside the bank, so they are shown separately (`transferTotal`).
+      parameters:
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: One line per currency.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ReportRange'
+                  - type: object
+                    required: [data]
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/CurrencySummary' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/reports/periodic:
+    get:
+      tags: [Reports]
+      summary: Daily, weekly or monthly numbers
+      description: |
+        One line per period and currency. Periods with no transactions are not listed.
+        Weeks start on Monday. Counts include every attempt; amounts are SUCCESS only.
+      parameters:
+        - name: period
+          in: query
+          schema: { type: string, enum: [day, week, month], default: day }
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: The periods, oldest first.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ReportRange'
+                  - type: object
+                    required: [period, data]
+                    properties:
+                      period: { type: string, enum: [day, week, month] }
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/PeriodRow' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/reports/status:
+    get:
+      tags: [Reports]
+      summary: Successful and failed transaction statistics
+      description: |
+        `successRate` is in percent: success / (success + failed). PENDING is left out
+        (not finished yet). It is `null` when nothing has finished.
+      parameters:
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: Overall, per type, and the failure reasons.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ReportRange'
+                  - type: object
+                    required: [overall, byType, failureReasons]
+                    properties:
+                      overall: { $ref: '#/components/schemas/StatusCounts' }
+                      byType:
+                        description: Always all 3 types, also the ones with no transactions.
+                        type: array
+                        items:
+                          allOf:
+                            - type: object
+                              required: [type]
+                              properties:
+                                type: { $ref: '#/components/schemas/TransactionType' }
+                            - $ref: '#/components/schemas/StatusCounts'
+                      failureReasons:
+                        description: The most common reason first.
+                        type: array
+                        items:
+                          type: object
+                          required: [reason, count]
+                          properties:
+                            reason: { $ref: '#/components/schemas/FailureReason' }
+                            count: { type: integer }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/reports/accounts/{id}:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+    get:
+      tags: [Reports]
+      summary: One account's movements in a period
+      description: |
+        `openingBalance + totalIn - totalOut = closingBalance`.
+        Without `from`, the report starts at the account's first movement (balance 0).
+      parameters:
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: The account report.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ReportRange'
+                  - type: object
+                    required:
+                      - accountId
+                      - currency
+                      - openingBalance
+                      - totalIn
+                      - totalOut
+                      - closingBalance
+                      - movements
+                    properties:
+                      accountId: { type: string, format: uuid }
+                      currency: { $ref: '#/components/schemas/Currency' }
+                      openingBalance: { $ref: '#/components/schemas/Money' }
+                      totalIn: { $ref: '#/components/schemas/Money' }
+                      totalOut: { $ref: '#/components/schemas/Money' }
+                      closingBalance: { $ref: '#/components/schemas/Money' }
+                      movements:
+                        type: array
+                        items:
+                          type: object
+                          required: [type, direction, count, total]
+                          properties:
+                            type: { $ref: '#/components/schemas/TransactionType' }
+                            direction: { $ref: '#/components/schemas/Direction' }
+                            count: { type: integer }
+                            total: { $ref: '#/components/schemas/Money' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+components:
+  securitySchemes:
+    ApiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+
+  headers:
+    Location:
+      description: The URL of the new resource.
+      schema: { type: string }
+
+  parameters:
+    CustomerId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    AccountId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      name: pageSize
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    From:
+      name: from
+      in: query
+      description: First day, included (UTC).
+      schema: { type: string, format: date, examples: ['2026-12-01'] }
+    To:
+      name: to
+      in: query
+      description: Last day, included (UTC). Must not be before `from`.
+      schema: { type: string, format: date, examples: ['2026-12-31'] }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        A new unique value (e.g. a UUID) for each money request. Send the SAME key
+        again when retrying the same request: the money is not moved twice.
+      schema: { type: string, minLength: 1, maxLength: 100 }
+
+  schemas:
+    Money:
+      type: string
+      description: An amount with exactly 2 decimals.
+      pattern: '^-?\d+\.\d{2}$'
+      examples: ['1250.50']
+    AmountInput:
+      type: string
+      description: Greater than 0, at most 2 decimals, at most 15 digits before the point. A string, not a number.
+      pattern: '^\d{1,15}(\.\d{1,2})?$'
+      examples: ['100.50']
+    FilterAmount:
+      type: string
+      pattern: '^\d{1,15}(\.\d{1,2})?$'
+      examples: ['100']
+    DescriptionInput:
+      type: string
+      maxLength: 255
+      examples: [Rent]
+    Currency:
+      type: string
+      enum: [TRY, USD, EUR]
+    AccountStatus:
+      type: string
+      enum: [ACTIVE, PASSIVE]
+    TransactionType:
+      type: string
+      enum: [DEPOSIT, WITHDRAWAL, TRANSFER]
+    TransactionStatus:
+      type: string
+      enum: [PENDING, SUCCESS, FAILED]
+    Direction:
+      type: string
+      enum: [DEBIT, CREDIT]
+      description: DEBIT = money left the account, CREDIT = money came in.
+    FailureReason:
+      type: string
+      enum: [SOURCE_ACCOUNT_PASSIVE, TARGET_ACCOUNT_PASSIVE, CURRENCY_MISMATCH, INSUFFICIENT_FUNDS]
+
+    Pagination:
+      type: object
+      required: [page, pageSize, total, totalPages]
+      properties:
+        page: { type: integer, examples: [1] }
+        pageSize: { type: integer, examples: [20] }
+        total: { type: integer, description: Number of items over all pages., examples: [57] }
+        totalPages: { type: integer, examples: [3] }
+
+    Customer:
+      type: object
+      required: [id, fullName, email, phone, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        fullName: { type: string, examples: [Ayşe Yılmaz] }
+        email: { type: string, format: email, examples: [ayse@mail.com] }
+        phone: { type: [string, 'null'], examples: ['+90 532 123 45 67'] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    CreateCustomerRequest:
+      type: object
+      required: [fullName, email]
+      properties:
+        fullName: { type: string, minLength: 1, maxLength: 200, examples: [Ayşe Yılmaz] }
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          description: Saved in lowercase. Must be unique.
+          examples: [ayse@mail.com]
+        phone:
+          type: string
+          pattern: '^\+?[0-9 ]{7,20}$'
+          examples: ['+90 532 123 45 67']
+    UpdateCustomerRequest:
+      type: object
+      minProperties: 1
+      description: At least one field. `phone` can be null to remove it.
+      properties:
+        fullName: { type: string, minLength: 1, maxLength: 200 }
+        email: { type: string, format: email, maxLength: 254 }
+        phone: { type: [string, 'null'], pattern: '^\+?[0-9 ]{7,20}$' }
+
+    Account:
+      type: object
+      required: [id, customerId, accountNumber, currency, balance, status, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        customerId: { type: string, format: uuid }
+        accountNumber: { type: string, pattern: '^\d{10}$', examples: ['1000000001'] }
+        currency: { $ref: '#/components/schemas/Currency' }
+        balance: { $ref: '#/components/schemas/Money' }
+        status: { $ref: '#/components/schemas/AccountStatus' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    CreateAccountRequest:
+      type: object
+      properties:
+        currency:
+          allOf: [{ $ref: '#/components/schemas/Currency' }]
+          default: TRY
+
+    Transaction:
+      type: object
+      required:
+        - id
+        - referenceNo
+        - type
+        - status
+        - amount
+        - currency
+        - sourceAccountId
+        - targetAccountId
+        - description
+        - failureReason
+        - createdAt
+        - completedAt
+      properties:
+        id: { type: string, format: uuid }
+        referenceNo: { type: string, examples: [TRX-20261207-00000042] }
+        type: { $ref: '#/components/schemas/TransactionType' }
+        status: { $ref: '#/components/schemas/TransactionStatus' }
+        amount: { $ref: '#/components/schemas/Money' }
+        currency: { $ref: '#/components/schemas/Currency' }
+        sourceAccountId: { type: [string, 'null'], format: uuid, description: null for a deposit. }
+        targetAccountId:
+          { type: [string, 'null'], format: uuid, description: null for a withdrawal. }
+        description: { type: [string, 'null'] }
+        failureReason:
+          oneOf:
+            - $ref: '#/components/schemas/FailureReason'
+            - type: 'null'
+        createdAt: { type: string, format: date-time }
+        completedAt: { type: [string, 'null'], format: date-time }
+    LedgerEntry:
+      type: object
+      required: [accountId, direction, amount, balanceAfter, createdAt]
+      properties:
+        accountId: { type: string, format: uuid }
+        direction: { $ref: '#/components/schemas/Direction' }
+        amount: { $ref: '#/components/schemas/Money' }
+        balanceAfter: { $ref: '#/components/schemas/Money' }
+        createdAt: { type: string, format: date-time }
+    HistoryEntry:
+      type: object
+      required:
+        - id
+        - referenceNo
+        - type
+        - direction
+        - amount
+        - balanceAfter
+        - currency
+        - description
+        - counterpartyAccountId
+        - createdAt
+      properties:
+        id: { type: string, description: The ledger entry id. }
+        referenceNo: { type: string, examples: [TRX-20261207-00000042] }
+        type: { $ref: '#/components/schemas/TransactionType' }
+        direction: { $ref: '#/components/schemas/Direction' }
+        amount: { $ref: '#/components/schemas/Money' }
+        balanceAfter: { $ref: '#/components/schemas/Money' }
+        currency: { $ref: '#/components/schemas/Currency' }
+        description: { type: [string, 'null'] }
+        counterpartyAccountId:
+          type: [string, 'null']
+          format: uuid
+          description: The other account of a transfer. null for a deposit or a withdrawal.
+        createdAt: { type: string, format: date-time }
+
+    ReportRange:
+      type: object
+      required: [from, to]
+      properties:
+        from: { type: [string, 'null'], format: date }
+        to: { type: [string, 'null'], format: date }
+    CurrencySummary:
+      type: object
+      required:
+        - currency
+        - totalIn
+        - totalOut
+        - net
+        - transferTotal
+        - depositCount
+        - withdrawalCount
+        - transferCount
+      properties:
+        currency: { $ref: '#/components/schemas/Currency' }
+        totalIn: { $ref: '#/components/schemas/Money' }
+        totalOut: { $ref: '#/components/schemas/Money' }
+        net: { $ref: '#/components/schemas/Money' }
+        transferTotal: { $ref: '#/components/schemas/Money' }
+        depositCount: { type: integer }
+        withdrawalCount: { type: integer }
+        transferCount: { type: integer }
+    PeriodRow:
+      type: object
+      required:
+        - period
+        - currency
+        - transactionCount
+        - successCount
+        - failedCount
+        - totalIn
+        - totalOut
+        - transferTotal
+      properties:
+        period:
+          type: string
+          format: date
+          description: The first day of the period (a Monday for weeks, the 1st for months).
+        currency: { $ref: '#/components/schemas/Currency' }
+        transactionCount: { type: integer, description: Every attempt, also FAILED and PENDING. }
+        successCount: { type: integer }
+        failedCount: { type: integer }
+        totalIn: { $ref: '#/components/schemas/Money' }
+        totalOut: { $ref: '#/components/schemas/Money' }
+        transferTotal: { $ref: '#/components/schemas/Money' }
+    StatusCounts:
+      type: object
+      required: [total, success, failed, pending, successRate]
+      properties:
+        total: { type: integer }
+        success: { type: integer }
+        failed: { type: integer }
+        pending: { type: integer }
+        successRate: { type: [number, 'null'], examples: [66.67] }
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            details: {}
+
+  responses:
+    ValidationError:
+      description: The request is invalid. `details` lists each problem.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            error:
+              code: VALIDATION_ERROR
+              message: Request is invalid
+              details:
+                - path: amount
+                  message: Amount must be a string like "100.50" (max 2 decimals)
+    Unauthorized:
+      description: Missing or wrong API key.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            error: { code: UNAUTHORIZED, message: Missing or invalid API key }
+    NotFound:
+      description: Not found.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            error:
+              code: NOT_FOUND
+              message: Account not found
+              details: { id: 3f2c1a9e-8b7d-4c6e-9f10-2a3b4c5d6e7f }
+    EmailAlreadyExists:
+      description: Another customer already has this email.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            error:
+              code: EMAIL_ALREADY_EXISTS
+              message: A customer with this email already exists
+              details: { email: ayse@mail.com }
+    TransactionCreated:
+      description: |
+        The money was moved (status SUCCESS). If the same Idempotency-Key was used
+        before for the same request, the first result is sent again, with the
+        `Idempotent-Replayed: true` header, and no money is moved.
+      headers:
+        Location: { $ref: '#/components/headers/Location' }
+        Idempotent-Replayed:
+          description: Only on a repeated request.
+          schema: { type: string, const: 'true' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Transaction' }
+    TransactionInProgress:
+      description: A request with this Idempotency-Key is still running. Try again later.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            error:
+              code: TRANSACTION_IN_PROGRESS
+              message: A request with this Idempotency-Key is still being processed, try again later
+              details: { referenceNo: TRX-20261207-00000042 }
+    TransactionRejected:
+      description: |
+        A business rule said no. The attempt is saved as FAILED (see its referenceNo),
+        and no money was moved. Codes: `SOURCE_ACCOUNT_PASSIVE`, `TARGET_ACCOUNT_PASSIVE`,
+        `CURRENCY_MISMATCH`, `INSUFFICIENT_FUNDS`, and `IDEMPOTENCY_KEY_REUSED`
+        (the same key was sent with a different request; nothing is saved for it).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          examples:
+            insufficientFunds:
+              summary: Not enough money
+              value:
+                error:
+                  code: INSUFFICIENT_FUNDS
+                  message: Account balance is not enough
+                  details: { referenceNo: TRX-20261207-00000042 }
+            currencyMismatch:
+              summary: Different currencies
+              value:
+                error:
+                  code: CURRENCY_MISMATCH
+                  message: Source and target accounts have different currencies
+                  details: { referenceNo: TRX-20261207-00000043 }
+            keyReused:
+              summary: Same Idempotency-Key, different request
+              value:
+                error:
+                  code: IDEMPOTENCY_KEY_REUSED
+                  message: This Idempotency-Key was already used for a different request

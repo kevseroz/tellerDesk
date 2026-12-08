@@ -1,6 +1,7 @@
 import express, { type Express } from 'express';
 import type { Knex } from 'knex';
 import type { Logger } from 'pino';
+import { apiDocs } from './api-docs';
 import { createContainer } from './container';
 import { accountRoutes } from './modules/accounts/account.routes';
 import { customerRoutes } from './modules/customers/customer.routes';
@@ -37,7 +38,10 @@ export function createApp({ apiKey, logger, db }: AppDeps): Express {
     }
   });
 
-  // 3. Everything under /api needs the API key. The key is checked BEFORE the
+  // 3. Public API documentation: GET /docs and GET /openapi.json.
+  app.use(apiDocs());
+
+  // 4. Everything under /api needs the API key. The key is checked BEFORE the
   //    body is parsed, so we spend no work on requests from unknown clients.
   const {
     customerController,
@@ -54,10 +58,10 @@ export function createApp({ apiKey, logger, db }: AppDeps): Express {
   api.use(reportRoutes(reportController));
   app.use('/api', apiKeyAuth(apiKey), express.json(), api);
 
-  // 4. Nothing matched -> 404. Must come after all routes.
+  // 5. Nothing matched -> 404. Must come after all routes.
   app.use(notFoundHandler);
 
-  // 5. Turns every error into the same JSON shape. Must be last.
+  // 6. Turns every error into the same JSON shape. Must be last.
   app.use(errorHandler);
 
   return app;
