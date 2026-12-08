@@ -5,7 +5,7 @@ import { Decimal } from '../../shared/money';
 import type { Account, AccountRepository } from '../accounts/account.repository';
 import type { Currency } from '../accounts/account.schemas';
 import type { AccountService } from '../accounts/account.service';
-import type { LedgerRepository } from './ledger.repository';
+import type { LedgerEntry, LedgerRepository } from './ledger.repository';
 import type {
   NewTransaction,
   Transaction,
@@ -34,6 +34,8 @@ export type TransactionResult = {
   transaction: Transaction;
   replayed: boolean; // true = this Idempotency-Key was seen before, nothing new happened
 };
+
+export type TransactionDetail = Transaction & { entries: LedgerEntry[] };
 
 export class TransactionService {
   constructor(
@@ -83,12 +85,15 @@ export class TransactionService {
     );
   }
 
-  async getByReferenceNo(referenceNo: string): Promise<Transaction> {
+  // The transaction plus its ledger entries: what happened to each account.
+  // SUCCESS has 1 entry (deposit, withdrawal) or 2 (transfer); PENDING and FAILED have none.
+  async getByReferenceNo(referenceNo: string): Promise<TransactionDetail> {
     const transaction = await this.transactions.findByReferenceNo(referenceNo);
     if (!transaction) {
       throw new NotFoundError('Transaction', referenceNo);
     }
-    return transaction;
+    const entries = await this.ledger.findByTransactionId(transaction.id);
+    return { ...transaction, entries };
   }
 
   // The same steps for every kind of money movement.

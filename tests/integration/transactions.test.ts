@@ -275,14 +275,46 @@ describe('Idempotency-Key', () => {
 });
 
 describe('GET /api/transactions/:referenceNo', () => {
-  it('returns the transaction', async () => {
-    const account = await openAccount(api);
-    const created = await postTransaction(api, 'deposit', { accountId: account.id, amount: '5' });
+  it('returns the transaction with its ledger entries', async () => {
+    const source = await fundedAccount('100');
+    const target = await openAccount(api);
+    const created = await postTransaction(api, 'transfer', {
+      sourceAccountId: source.id,
+      targetAccountId: target.id,
+      amount: '30',
+    });
 
     const res = await api.get(`/api/transactions/${created.body.referenceNo}`);
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual(created.body);
+    expect(res.body).toEqual({
+      ...created.body,
+      entries: [
+        {
+          accountId: source.id,
+          direction: 'DEBIT',
+          amount: '30.00',
+          balanceAfter: '70.00',
+          createdAt: expect.any(String),
+        },
+        {
+          accountId: target.id,
+          direction: 'CREDIT',
+          amount: '30.00',
+          balanceAfter: '30.00',
+          createdAt: expect.any(String),
+        },
+      ],
+    });
+  });
+
+  it('a FAILED transaction has no ledger entries', async () => {
+    const account = await openAccount(api);
+    const failed = await postTransaction(api, 'withdraw', { accountId: account.id, amount: '5' });
+
+    const res = await api.get(`/api/transactions/${failed.body.error.details.referenceNo}`);
+
+    expect(res.body).toMatchObject({ status: 'FAILED', entries: [] });
   });
 
   it('returns 404 for an unknown reference number', async () => {
