@@ -17,6 +17,7 @@ export type NewCustomer = {
 export const customerKeys = {
   all: ['customers'] as const,
   list: (params: CustomerListParams) => ['customers', 'list', params] as const,
+  detail: (id: string) => ['customers', 'detail', id] as const,
 };
 
 export function useCustomers(params: CustomerListParams) {
@@ -29,6 +30,13 @@ export function useCustomers(params: CustomerListParams) {
     // While the next page or a new search loads, keep showing the current rows
     // instead of jumping back to an empty loading state.
     placeholderData: keepPreviousData,
+  });
+}
+
+export function useCustomer(id: string) {
+  return useQuery({
+    queryKey: customerKeys.detail(id),
+    queryFn: () => apiRequest<Customer>(`/customers/${encodeURIComponent(id)}`),
   });
 }
 

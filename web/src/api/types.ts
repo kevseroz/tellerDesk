@@ -19,3 +19,18 @@ export type Paginated<T> = {
     totalPages: number;
   };
 };
+
+export const CURRENCIES = ['TRY', 'USD', 'EUR'] as const;
+export type Currency = (typeof CURRENCIES)[number];
+export type AccountStatus = 'ACTIVE' | 'PASSIVE';
+
+export type Account = {
+  id: string;
+  customerId: string;
+  accountNumber: string; // 10 digits
+  currency: Currency;
+  balance: string; // money is a decimal string like "1250.50", never a JS number
+  status: AccountStatus;
+  createdAt: string;
+  updatedAt: string;
+};

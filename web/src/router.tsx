@@ -1,5 +1,6 @@
 import { createBrowserRouter, Navigate } from 'react-router';
 import { AppLayout } from './components/app-layout';
+import { CustomerDetailPage } from './features/customers/customer-detail-page';
 import { CustomersPage } from './features/customers/customers-page';
 import { NotFoundPage } from './pages/not-found-page';
 import { ReportsPage } from './pages/reports-page';
@@ -18,6 +19,7 @@ export const router = createBrowserRouter([
         children: [
           { index: true, element: <Navigate to="/customers" replace /> },
           { path: 'customers', element: <CustomersPage /> },
+          { path: 'customers/:customerId', element: <CustomerDetailPage /> },
           { path: 'reports', element: <ReportsPage /> },
           { path: '*', element: <NotFoundPage /> },
         ],

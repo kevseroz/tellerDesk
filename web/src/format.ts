@@ -19,3 +19,33 @@ export function initials(fullName: string): string {
   const last = words.length > 1 ? (words.at(-1)?.[0] ?? '') : '';
   return (first + last).toLocaleUpperCase('tr');
 }
+
+// One formatter per currency, made once (creating them is slow).
+const moneyFormats = new Map<string, Intl.NumberFormat>();
+
+// formatMoney("1250.5", "TRY") -> "₺1,250.50"
+// The amount stays a string all the way: Intl.NumberFormat formats a decimal string
+// exactly, while turning it into a JS number first could change the last digits.
+export function formatMoney(amount: string, currency: string): string {
+  let format = moneyFormats.get(currency);
+  if (!format) {
+    format = new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency,
+      currencyDisplay: 'narrowSymbol', // "₺" instead of "TRY"
+    });
+    moneyFormats.set(currency, format);
+  }
+  return format.format(amount as Intl.StringNumericLiteral);
+}
+
+// "1000000042" -> "1000 0000 42": easier to read aloud and to compare.
+export function formatAccountNumber(accountNumber: string): string {
+  return accountNumber.replace(/^(\d{4})(\d{4})(\d+)$/, '$1 $2 $3');
+}
+
+export const CURRENCY_NAMES: Record<string, string> = {
+  TRY: 'Turkish lira',
+  USD: 'US dollar',
+  EUR: 'Euro',
+};

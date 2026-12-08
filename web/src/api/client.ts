@@ -82,6 +82,12 @@ export function errorMessage(error: unknown): string {
   return 'Something unexpected went wrong.';
 }
 
+// True when the thing asked for doesn't exist: 404, or 400 for an id that isn't even a
+// valid id (someone typed a wrong URL). Detail pages show "not found" for both.
+export function isNotFoundError(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 404 || error.code === 'VALIDATION_ERROR');
+}
+
 // The per-field messages of a 400 VALIDATION_ERROR, as { fieldName: message }.
 // The API sends them as details: [{ path: 'email', message: '...' }].
 export function fieldErrorsFrom(error: unknown): Record<string, string> {
