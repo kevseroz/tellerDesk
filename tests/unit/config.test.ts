@@ -39,6 +39,11 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ ...validEnv, API_KEY: 'short' })).toThrow(/API_KEY/);
   });
 
+  it('serves no web UI unless WEB_DIR is set', () => {
+    expect(loadConfig(validEnv).webDir).toBeUndefined();
+    expect(loadConfig({ ...validEnv, WEB_DIR: '/app/public' }).webDir).toBe('/app/public');
+  });
+
   it('fails when NODE_ENV has an unknown value', () => {
     expect(() => loadConfig({ ...validEnv, NODE_ENV: 'staging' })).toThrow(/NODE_ENV/);
   });

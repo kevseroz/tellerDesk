@@ -11,16 +11,18 @@ import { transactionRoutes } from './modules/transactions/transaction.routes';
 import { apiKeyAuth } from './shared/middlewares/api-key-auth';
 import { errorHandler, notFoundHandler } from './shared/middlewares/error-handler';
 import { requestLogger } from './shared/middlewares/request-logger';
+import { webApp } from './web-app';
 
 export type AppDeps = {
   apiKey: string;
   logger: Logger;
   db: Knex;
+  webDir?: string; // the built UI; without it the app is the API only
 };
 
 // Builds the app but does NOT start listening on a port.
 // server.ts starts it; the tests pass it to supertest without opening a port.
-export function createApp({ apiKey, logger, db }: AppDeps): Express {
+export function createApp({ apiKey, logger, db, webDir }: AppDeps): Express {
   const app = express();
   app.disable('x-powered-by'); // don't advertise which framework we use
 
@@ -58,10 +60,15 @@ export function createApp({ apiKey, logger, db }: AppDeps): Express {
   api.use(reportRoutes(reportController));
   app.use('/api', apiKeyAuth(apiKey), express.json(), api);
 
-  // 5. Nothing matched -> 404. Must come after all routes.
+  // 5. The web UI, after the API so it can never answer an API route.
+  if (webDir) {
+    app.use(webApp(webDir));
+  }
+
+  // 6. Nothing matched -> 404. Must come after all routes.
   app.use(notFoundHandler);
 
-  // 6. Turns every error into the same JSON shape. Must be last.
+  // 7. Turns every error into the same JSON shape. Must be last.
   app.use(errorHandler);
 
   return app;

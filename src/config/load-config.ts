@@ -6,6 +6,8 @@ const envSchema = z.object({
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   API_KEY: z.string().min(16),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+  // Folder of the built UI (web/dist). Set in the Docker image; in development Vite serves the UI.
+  WEB_DIR: z.string().min(1).optional(),
 });
 
 // Pure function: takes the env object instead of reading process.env,
@@ -24,6 +26,7 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
     databaseUrl: vars.DATABASE_URL,
     apiKey: vars.API_KEY,
     logLevel: vars.LOG_LEVEL,
+    webDir: vars.WEB_DIR,
   };
 }
 

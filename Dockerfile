@@ -1,7 +1,7 @@
-# Two stages: the first one builds, the second one only runs.
+# Three stages: two build (the API and the web UI, in parallel), the last one only runs.
 # The final image has no TypeScript, no test tools and no source code.
 
-# ---------- Stage 1: build ----------
+# ---------- Stage 1: build the API ----------
 FROM node:22-alpine AS build
 WORKDIR /app
 
@@ -14,7 +14,19 @@ COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src
 RUN npm run build
 
-# ---------- Stage 2: runtime ----------
+# ---------- Stage 2: build the web UI ----------
+# Its own stage and its own dependencies (React, Vite ...): none of them reach the final image,
+# only the built files do.
+FROM node:22-alpine AS web-build
+WORKDIR /web
+
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+
+COPY web ./
+RUN npm run build
+
+# ---------- Stage 3: runtime ----------
 FROM node:22-alpine AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
@@ -26,6 +38,10 @@ RUN npm ci --omit=dev && npm cache clean --force
 # From the build stage: only the compiled JavaScript. And the API docs served at /docs.
 COPY --from=build /app/dist ./dist
 COPY docs/openapi.yaml ./docs/openapi.yaml
+
+# The built web UI (HTML, JS, CSS). The API serves it on the same port (src/web-app.ts).
+COPY --from=web-build /web/dist ./public
+ENV WEB_DIR=/app/public
 
 # Do not run as root: if the app were ever attacked, the attacker is not root
 # in the container. The "node" user comes with the official image.

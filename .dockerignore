@@ -1,8 +1,9 @@
 # Not sent to Docker when building the image: faster builds, smaller images,
 # and secrets (.env) never end up inside an image.
-node_modules
-dist
-coverage
+# "**/" so web/node_modules and web/dist are skipped too, not only the ones at the top.
+**/node_modules
+**/dist
+**/coverage
 .git
 .env
 .env.*
