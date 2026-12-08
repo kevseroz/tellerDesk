@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import {
   useAccountHistory,
@@ -6,9 +7,16 @@ import {
   type HistoryQuery,
 } from '../../api/accounts';
 import { errorMessage } from '../../api/client';
+import type { MoneyAction } from '../../api/transactions';
 import type { Account, TransactionType } from '../../api/types';
 import { ErrorState } from '../../components/error-state';
-import { AlertIcon, ArrowDownLeftIcon, ArrowUpRightIcon, InfoIcon } from '../../components/icons';
+import {
+  AlertIcon,
+  ArrowDownLeftIcon,
+  ArrowLeftRightIcon,
+  ArrowUpRightIcon,
+  InfoIcon,
+} from '../../components/icons';
 import { MintRings } from '../../components/mint-rings';
 import { Pagination } from '../../components/pagination';
 import { StatusBadge } from '../../components/status-badge';
@@ -23,6 +31,7 @@ import {
   queryFromParams,
   TRANSACTION_TYPES,
 } from './history-filters';
+import { MoneyDialog } from './money-dialog';
 import { MovementsTable } from './movements-table';
 
 const TYPE_LABELS: Record<TransactionType, string> = {
@@ -64,6 +73,7 @@ function BalanceCard({ account }: { account: Account }) {
   const report = useAccountReport(account.id, month.from, month.to);
   const updateStatus = useUpdateAccountStatus(account.id);
   const passive = account.status === 'PASSIVE';
+  const [action, setAction] = useState<MoneyAction | null>(null); // the open money form
 
   function toggleStatus() {
     updateStatus.mutate(passive ? 'ACTIVE' : 'PASSIVE', {
@@ -97,29 +107,42 @@ function BalanceCard({ account }: { account: Account }) {
         {formatMoney(account.balance, account.currency)}
       </p>
 
-      {/* One row: this month's totals on the left, the status switch on the right.
-          (Deposit / withdraw / transfer get their own row in the next step, 12e.) */}
-      <div className="mt-4 flex flex-wrap items-center gap-2">
-        {/* Fixed height: the pills arrive a moment later, and nothing should jump. */}
-        <div className="flex min-h-8 flex-wrap gap-2 text-sm tabular-nums">
-          {report.data && (
-            <>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/75 px-3 py-1.5">
-                <ArrowDownLeftIcon className="size-3.5 text-green" />+
-                {formatMoney(report.data.totalIn, account.currency)}
-                <span className="text-muted">in {month.name}</span>
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/75 px-3 py-1.5">
-                <ArrowUpRightIcon className="size-3.5 text-muted" />−
-                {formatMoney(report.data.totalOut, account.currency)}
-                <span className="text-muted">out</span>
-              </span>
-            </>
-          )}
-        </div>
+      {/* Fixed height: the pills arrive a moment later, and nothing should jump. */}
+      <div className="mt-4 flex min-h-8 flex-wrap gap-2 text-sm tabular-nums">
+        {report.data && (
+          <>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/75 px-3 py-1.5">
+              <ArrowDownLeftIcon className="size-3.5 text-green" />+
+              {formatMoney(report.data.totalIn, account.currency)}
+              <span className="text-muted">in {month.name}</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/75 px-3 py-1.5">
+              <ArrowUpRightIcon className="size-3.5 text-muted" />−
+              {formatMoney(report.data.totalOut, account.currency)}
+              <span className="text-muted">out</span>
+            </span>
+          </>
+        )}
+      </div>
+
+      {/* Money actions on the left, the status switch on the right. A passive account
+          can't move money, so its money buttons are off (the banner below says why). */}
+      <div className="mt-6 flex flex-wrap items-center gap-2">
+        <Button variant="primary" disabled={passive} onClick={() => setAction('deposit')}>
+          <ArrowDownLeftIcon />
+          Deposit
+        </Button>
+        <Button disabled={passive} onClick={() => setAction('withdraw')}>
+          <ArrowUpRightIcon />
+          Withdraw
+        </Button>
+        <Button disabled={passive} onClick={() => setAction('transfer')}>
+          <ArrowLeftRightIcon />
+          Transfer
+        </Button>
         <Button
           variant="ghost"
-          className="ml-auto h-10 text-lime-ink hover:bg-white/60 hover:text-lime-ink"
+          className="ml-auto text-lime-ink hover:bg-white/60 hover:text-lime-ink"
           disabled={updateStatus.isPending}
           onClick={toggleStatus}
         >
@@ -132,6 +155,7 @@ function BalanceCard({ account }: { account: Account }) {
           {errorMessage(updateStatus.error)}
         </p>
       )}
+      <MoneyDialog action={action} account={account} onClose={() => setAction(null)} />
     </section>
   );
 }

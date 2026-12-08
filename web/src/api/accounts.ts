@@ -18,6 +18,7 @@ export const accountKeys = {
   all: ['accounts'] as const,
   ofCustomer: (customerId: string) => ['accounts', 'of-customer', customerId] as const,
   detail: (id: string) => ['accounts', 'detail', id] as const,
+  byNumber: (accountNumber: string) => ['accounts', 'by-number', accountNumber] as const,
   history: (id: string, query: HistoryQuery) => ['accounts', 'history', id, query] as const,
   report: (id: string, from: string, to: string) => ['accounts', 'report', id, from, to] as const,
 };
@@ -52,6 +53,16 @@ export function useAccount(id: string) {
   return useQuery({
     queryKey: accountKeys.detail(id),
     queryFn: () => apiRequest<Account>(accountPath(id)),
+  });
+}
+
+// The account with this 10-digit number (e.g. the receiver of a transfer). Nothing is
+// asked until all 10 digits are there; a 404 means no account has the number.
+export function useAccountByNumber(accountNumber: string) {
+  return useQuery({
+    queryKey: accountKeys.byNumber(accountNumber),
+    queryFn: () => apiRequest<Account>(`/accounts/by-number/${accountNumber}`),
+    enabled: /^\d{10}$/.test(accountNumber),
   });
 }
 

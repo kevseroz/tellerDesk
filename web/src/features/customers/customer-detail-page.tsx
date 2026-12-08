@@ -261,7 +261,7 @@ function AccountsSkeleton() {
       </div>
       <div
         aria-hidden="true"
-        className="h-72 animate-pulse rounded-3xl bg-lime-soft motion-reduce:animate-none"
+        className="h-[345px] animate-pulse rounded-3xl bg-lime-soft motion-reduce:animate-none"
       />
     </div>
   );

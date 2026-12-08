@@ -62,3 +62,13 @@ export type AccountReport = {
   totalOut: string;
   closingBalance: string;
 };
+
+// A money request's result (POST /api/transactions/...). Only the fields the app uses.
+export type Transaction = {
+  id: string;
+  referenceNo: string;
+  type: TransactionType;
+  status: 'PENDING' | 'COMPLETED' | 'FAILED';
+  amount: string;
+  currency: Currency;
+};
