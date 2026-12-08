@@ -5,9 +5,7 @@ import { CURRENCIES, type Account, type Currency } from '../../api/types';
 import { AlertIcon } from '../../components/icons';
 import { Button } from '../../components/ui/button';
 import { Dialog } from '../../components/ui/dialog';
-import { CURRENCY_NAMES } from '../../format';
-
-const SYMBOLS: Record<Currency, string> = { TRY: '₺', USD: '$', EUR: '€' };
+import { CURRENCY_NAMES, CURRENCY_SYMBOLS } from '../../format';
 
 type Props = {
   customerId: string;
@@ -66,7 +64,7 @@ export function OpenAccountDialog({ customerId, customerName, open, onClose, onO
                   className="sr-only"
                 />
                 <span aria-hidden="true" className="text-xl font-semibold">
-                  {SYMBOLS[code]}
+                  {CURRENCY_SYMBOLS[code]}
                 </span>
                 <span className="text-sm font-medium">{code}</span>
                 <span className="text-xs text-muted">{CURRENCY_NAMES[code]}</span>

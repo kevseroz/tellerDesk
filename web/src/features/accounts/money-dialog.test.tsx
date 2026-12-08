@@ -106,6 +106,9 @@ describe('MoneyDialog', () => {
   it('deposits money with an Idempotency-Key, then shows the result', async () => {
     const { sent } = setup({ posts: [created('DEPOSIT', '250.50')] });
     const dialog = await openForm('Deposit', 'Deposit money');
+    expect(within(dialog).getByText('Money the customer brings in.')).toBeTruthy();
+    expect(within(dialog).getByText('Into')).toBeTruthy();
+    expect(within(dialog).getByText('TRY · 1000 0000 01')).toBeTruthy();
 
     await userEvent.type(within(dialog).getByLabelText('Amount in turkish lira'), '250.5');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Deposit ₺250.50' }));

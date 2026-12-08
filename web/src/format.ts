@@ -51,6 +51,8 @@ export function formatAccountNumber(accountNumber: string): string {
   return accountNumber.replace(/^(\d{4})(\d{4})(\d+)$/, '$1 $2 $3');
 }
 
+export const CURRENCY_SYMBOLS: Record<string, string> = { TRY: '₺', USD: '$', EUR: '€' };
+
 export const CURRENCY_NAMES: Record<string, string> = {
   TRY: 'Turkish lira',
   USD: 'US dollar',

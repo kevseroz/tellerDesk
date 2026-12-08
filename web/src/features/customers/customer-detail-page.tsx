@@ -10,7 +10,13 @@ import { NotFoundState } from '../../components/not-found-state';
 import { StatusBadge } from '../../components/status-badge';
 import { showToast } from '../../components/toaster';
 import { Button } from '../../components/ui/button';
-import { formatAccountNumber, formatDate, formatMoney, initials } from '../../format';
+import {
+  CURRENCY_SYMBOLS,
+  formatAccountNumber,
+  formatDate,
+  formatMoney,
+  initials,
+} from '../../format';
 import { AccountPanel } from '../accounts/account-panel';
 import { accountUrl } from '../accounts/account-url';
 import { OpenAccountDialog } from '../accounts/open-account-dialog';
@@ -159,8 +165,6 @@ function CustomerHeader({ customer }: { customer: Customer }) {
   );
 }
 
-const SYMBOLS: Record<string, string> = { TRY: '₺', USD: '$', EUR: '€' };
-
 type TabsProps = {
   accounts: Account[];
   selectedId?: string;
@@ -195,7 +199,7 @@ function AccountTabs({ accounts, selectedId, canOpen, onOpenAccount }: TabsProps
                     selected ? 'bg-white/70' : 'bg-lime-soft'
                   }`}
                 >
-                  {SYMBOLS[account.currency]}
+                  {CURRENCY_SYMBOLS[account.currency]}
                 </span>
                 <span className="flex min-w-0 flex-col">
                   <span className="text-xs text-muted tabular-nums">

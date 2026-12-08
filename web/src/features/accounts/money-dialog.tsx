@@ -9,7 +9,7 @@ import { showToast } from '../../components/toaster';
 import { Button } from '../../components/ui/button';
 import { Dialog } from '../../components/ui/dialog';
 import { TextField } from '../../components/ui/text-field';
-import { CURRENCY_NAMES, formatAccountNumber, formatMoney } from '../../format';
+import { CURRENCY_NAMES, CURRENCY_SYMBOLS, formatAccountNumber, formatMoney } from '../../format';
 import {
   digitsOf,
   EMPTY_MONEY_FORM,
@@ -33,6 +33,14 @@ const VERBS: Record<MoneyAction, string> = {
   withdraw: 'Withdraw',
   transfer: 'Send',
 };
+// Where the money comes from or goes. This is the bank staff's screen: a deposit is money
+// the customer brings in from outside our system, a withdrawal is money they take out of it.
+const DESCRIPTIONS: Record<MoneyAction, string> = {
+  deposit: 'Money the customer brings in.',
+  withdraw: 'Money the customer takes out.',
+  transfer: 'Money goes to another account at this bank.',
+};
+
 const DONE: Record<MoneyAction, string> = {
   deposit: 'deposited',
   withdraw: 'withdrawn',
@@ -46,13 +54,12 @@ type Props = {
 };
 
 export function MoneyDialog({ action, account, onClose }: Props) {
-  const name = `${account.currency} account ${formatAccountNumber(account.accountNumber)}`;
   return (
     <Dialog
       open={action !== null}
       onClose={onClose}
       title={action ? TITLES[action] : ''}
-      description={action === 'deposit' ? `Into ${name}.` : `From ${name}.`}
+      description={action ? DESCRIPTIONS[action] : undefined}
     >
       {/* The dialog only shows its content while open, so every opening starts with an
           empty form and a new Idempotency-Key. */}
@@ -151,6 +158,8 @@ function MoneyForm({
 
   return (
     <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-4">
+      <AccountTile label={action === 'deposit' ? 'Into' : 'From'} account={account} />
+
       {transfer && (
         <div className="flex flex-col gap-2">
           <TextField
@@ -211,11 +220,6 @@ function MoneyForm({
         value={values.amount}
         onChange={(event) => change('amount', event.target.value)}
         error={errors.amount}
-        hint={
-          action === 'deposit'
-            ? undefined
-            : `Balance: ${formatMoney(account.balance, account.currency)}`
-        }
       />
       <TextField
         label={
@@ -257,5 +261,32 @@ function MoneyForm({
         </Button>
       </div>
     </form>
+  );
+}
+
+// The account the money goes into or comes from, as one tile (like the selected account
+// tab on the page): the number never breaks across lines, and the balance is right there.
+function AccountTile({ label, account }: { label: string; account: Account }) {
+  return (
+    <div className="flex items-center gap-3 rounded-2xl bg-lime-soft px-4 py-3">
+      <span
+        aria-hidden="true"
+        className="grid size-9 shrink-0 place-items-center rounded-full bg-white/70 font-semibold text-lime-ink"
+      >
+        {CURRENCY_SYMBOLS[account.currency]}
+      </span>
+      <span className="flex min-w-0 flex-col">
+        <span className="text-xs text-lime-ink">{label}</span>
+        <span className="text-sm font-medium whitespace-nowrap tabular-nums">
+          {account.currency} · {formatAccountNumber(account.accountNumber)}
+        </span>
+      </span>
+      <span className="ml-auto flex flex-col text-right">
+        <span className="text-xs text-lime-ink">Balance</span>
+        <span className="text-sm font-semibold whitespace-nowrap tabular-nums">
+          {formatMoney(account.balance, account.currency)}
+        </span>
+      </span>
+    </div>
   );
 }
