@@ -28,6 +28,23 @@ const source = account(1);
 const ownOther = account(3, { balance: '0.00' });
 const receiver = account(5, { customerId: ELIF });
 const euroAccount = account(9, { customerId: ELIF, currency: 'EUR' });
+const passiveReceiver = account(7, { customerId: ELIF, status: 'PASSIVE' });
+
+// What GET /api/accounts?search= answers: Elif's accounts, plus Ayşe's own source account
+// (the form must leave that one out).
+const match = (a: Account, customerName: string) => ({
+  id: a.id,
+  accountNumber: a.accountNumber,
+  currency: a.currency,
+  status: a.status,
+  customerId: a.customerId,
+  customerName,
+});
+const searchResults = [
+  match(receiver, 'Elif Kaya'),
+  match(passiveReceiver, 'Elif Kaya'),
+  match(source, 'Ayşe Yılmaz'),
+];
 
 type Answer = { status?: number; body?: unknown };
 
@@ -54,6 +71,10 @@ function setup({ posts = [] as Answer[], sourceAccount = source } = {}) {
       return {
         body: { totalIn: '0.00', totalOut: '0.00', openingBalance: '0', closingBalance: '0' },
       };
+    if (path === '/api/accounts') {
+      const search = url.searchParams.get('search')?.toLowerCase() ?? '';
+      return { body: { data: search.includes('el') ? searchResults : [] } };
+    }
     if (path === `/api/customers/${AYSE}/accounts`)
       return { body: { data: [sourceAccount, ownOther] } };
     if (path.startsWith('/api/accounts/by-number/')) {
@@ -94,7 +115,13 @@ function setup({ posts = [] as Answer[], sourceAccount = source } = {}) {
         body: JSON.parse(String(init?.body)),
         key: (init?.headers as Record<string, string>)['Idempotency-Key'],
       }));
-  return { sent };
+  // The account searches sent, as "?search=...&currency=...".
+  const searches = () =>
+    fetchMock.mock.calls
+      .map(([url]) => new URL(String(url), 'http://localhost'))
+      .filter((url) => url.pathname === '/api/accounts')
+      .map((url) => url.search);
+  return { sent, searches };
 }
 
 async function openForm(button: string, title: string) {
@@ -128,11 +155,70 @@ describe('MoneyDialog', () => {
     const { sent } = setup();
     const dialog = await openForm('Withdraw', 'Withdraw money');
 
-    await userEvent.type(within(dialog).getByLabelText('Amount in turkish lira'), '12,5');
+    await userEvent.type(within(dialog).getByLabelText('Amount in turkish lira'), '12.345');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Withdraw' }));
 
     expect(within(dialog).getByText(/Use a number like 100\.50/)).toBeTruthy();
     expect(sent()).toEqual([]);
+  });
+
+  it('takes a comma as the decimal point, and shows it as a dot', async () => {
+    const { sent } = setup({ posts: [created('DEPOSIT', '50.25')] });
+    const dialog = await openForm('Deposit', 'Deposit money');
+    const amount = within(dialog).getByLabelText('Amount in turkish lira') as HTMLInputElement;
+
+    await userEvent.type(amount, '50,25');
+
+    expect(amount.value).toBe('50.25');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Deposit ₺50.25' }));
+    await screen.findByText(/₺50\.25 deposited/);
+    expect(sent()[0].body).toMatchObject({ amount: '50.25' });
+  });
+
+  it('checks the amount when leaving the field, before any click', async () => {
+    setup();
+    const dialog = await openForm('Deposit', 'Deposit money');
+
+    await userEvent.type(within(dialog).getByLabelText('Amount in turkish lira'), '1.234');
+    await userEvent.tab();
+
+    expect(within(dialog).getByText(/at most 2 decimals/)).toBeTruthy();
+  });
+
+  it('finds the receiver by name, and fills in the number that is picked', async () => {
+    const { sent, searches } = setup({ posts: [created('TRANSFER', '20.00')] });
+    const dialog = await openForm('Transfer', 'Send a transfer');
+    const field = within(dialog).getByLabelText('To account') as HTMLInputElement;
+
+    await userEvent.type(field, 'elif');
+    const list = await within(dialog).findByRole('list', { name: 'Matching accounts' });
+
+    // Only lira accounts are asked for; the account money is sent from isn't offered.
+    expect(searches().at(-1)).toBe('?search=elif&currency=TRY');
+    expect(within(list).queryByText('Ayşe Yılmaz')).toBeNull();
+    // A passive account is listed, but it can't be picked.
+    const passive = within(list).getByRole('button', { name: /Passive/ });
+    expect((passive as HTMLButtonElement).disabled).toBe(true);
+
+    await userEvent.click(within(list).getByRole('button', { name: /TRY · 1000 0000 05/ }));
+
+    expect(field.value).toBe('1000 0000 05');
+    expect(await within(dialog).findByText(/Elif Kaya · Turkish lira account/)).toBeTruthy();
+    expect(within(dialog).queryByRole('list', { name: 'Matching accounts' })).toBeNull();
+
+    await userEvent.type(within(dialog).getByLabelText('Amount in turkish lira'), '20');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Send ₺20.00' }));
+    await screen.findByText(/₺20\.00 sent/);
+    expect(sent()[0].body).toMatchObject({ targetAccountId: receiver.id });
+  });
+
+  it('says when no account matches the search', async () => {
+    setup();
+    const dialog = await openForm('Transfer', 'Send a transfer');
+
+    await userEvent.type(within(dialog).getByLabelText('To account'), 'zz');
+
+    expect(await within(dialog).findByText('No TRY account matches “zz”.')).toBeTruthy();
   });
 
   it('shows "not enough balance" under the amount, and a new try is a new request', async () => {

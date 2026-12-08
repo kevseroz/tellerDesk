@@ -9,6 +9,7 @@ import {
 import { errorMessage } from '../../api/client';
 import type { MoneyAction } from '../../api/transactions';
 import type { Account, TransactionType } from '../../api/types';
+import { CopyButton } from '../../components/copy-button';
 import { ErrorState } from '../../components/error-state';
 import {
   AlertIcon,
@@ -98,8 +99,13 @@ function BalanceCard({ account }: { account: Account }) {
         <StatusBadge status={account.status} />
       </div>
       <p className="mt-0.5 pr-12 text-sm text-lime-ink tabular-nums sm:pr-0">
-        Account {formatAccountNumber(account.accountNumber)} · Opened{' '}
-        {formatDate(account.createdAt)}
+        Account {formatAccountNumber(account.accountNumber)}{' '}
+        <CopyButton
+          text={account.accountNumber}
+          label="Copy account number"
+          copiedMessage={`Account number ${formatAccountNumber(account.accountNumber)} copied`}
+        />{' '}
+        · Opened {formatDate(account.createdAt)}
       </p>
 
       <p className="mt-8 text-sm font-medium text-lime-ink">Balance</p>

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { useAccountByNumber, useCustomerAccounts } from '../../api/accounts';
+import { useAccountByNumber, useAccountSearch, useCustomerAccounts } from '../../api/accounts';
 import { ApiError, errorMessage } from '../../api/client';
 import { useCustomer } from '../../api/customers';
 import { useMoveMoney, type MoneyAction } from '../../api/transactions';
@@ -10,12 +10,14 @@ import { Button } from '../../components/ui/button';
 import { Dialog } from '../../components/ui/dialog';
 import { TextField } from '../../components/ui/text-field';
 import { CURRENCY_NAMES, CURRENCY_SYMBOLS, formatAccountNumber, formatMoney } from '../../format';
+import { useDebouncedValue } from '../../use-debounced-value';
 import {
   digitsOf,
   EMPTY_MONEY_FORM,
   errorsFromApi,
   hasErrors,
   isValidAccountNumber,
+  normalizeAmount,
   outcomeUnknown,
   targetProblem,
   validateMoneyForm,
@@ -96,6 +98,16 @@ function MoneyForm({
       other.id !== account.id && other.currency === account.currency && other.status === 'ACTIVE',
   );
 
+  // Not a full account number yet: search by name or part of the number. Picking a result
+  // fills in its number, and the lookup above takes over (same checks as a typed number).
+  const searchText =
+    transfer && !isValidAccountNumber(values.targetNumber) ? values.targetNumber.trim() : '';
+  const debouncedSearch = useDebouncedValue(searchText);
+  const search = useAccountSearch(debouncedSearch, account.currency);
+  const showMatches = searchText.length >= 2;
+  const waiting = debouncedSearch !== searchText || search.isFetching;
+  const matches = (search.data ?? []).filter((match) => match.id !== account.id);
+
   // What's wrong with the receiver the typed number points to, if anything.
   let lookupError: string | undefined;
   if (transfer && isValidAccountNumber(values.targetNumber)) {
@@ -165,9 +177,8 @@ function MoneyForm({
           <TextField
             label="To account"
             name="targetNumber"
-            inputMode="numeric"
             autoComplete="off"
-            placeholder="1000 0000 05"
+            placeholder="Name or account number"
             className="tabular-nums"
             value={values.targetNumber}
             onChange={(event) => change('targetNumber', event.target.value)}
@@ -181,10 +192,57 @@ function MoneyForm({
               ) : target.isLoading ? (
                 'Looking up the account…'
               ) : (
-                'The 10-digit account number of the receiver.'
+                "Type the receiver's name or account number."
               )
             }
           />
+          {showMatches && (
+            <div className="rounded-xl bg-bg p-1">
+              {search.isError ? (
+                <p className="px-3 py-2 text-sm text-danger">{errorMessage(search.error)}</p>
+              ) : matches.length === 0 ? (
+                <p className="px-3 py-2 text-sm text-muted">
+                  {waiting
+                    ? 'Searching…'
+                    : `No ${account.currency} account matches “${searchText}”.`}
+                </p>
+              ) : (
+                <ul
+                  aria-label="Matching accounts"
+                  className={`flex max-h-56 flex-col gap-0.5 overflow-y-auto transition-opacity duration-150 ${waiting ? 'opacity-60' : ''}`}
+                >
+                  {matches.map((match) => {
+                    const passive = match.status === 'PASSIVE';
+                    return (
+                      <li key={match.id}>
+                        {/* A passive account is listed but can't be picked: the label says why. */}
+                        <button
+                          type="button"
+                          disabled={passive}
+                          onClick={() =>
+                            change('targetNumber', formatAccountNumber(match.accountNumber))
+                          }
+                          className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors duration-150 ease-out hover:bg-panel focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus disabled:cursor-not-allowed disabled:text-muted disabled:hover:bg-transparent"
+                        >
+                          <span title={match.customerName} className="min-w-0 truncate font-medium">
+                            {match.customerName}
+                          </span>
+                          {passive && <span className="shrink-0 text-xs">· Passive</span>}
+                          <span className="ml-auto shrink-0 whitespace-nowrap text-muted tabular-nums">
+                            {match.currency} · {formatAccountNumber(match.accountNumber)}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {/* Read out by screen readers when the results change. */}
+              <p role="status" className="sr-only">
+                {!waiting && !search.isError && `${matches.length} accounts found`}
+              </p>
+            </div>
+          )}
           {ownTargets.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-xs text-muted">Own accounts:</span>
@@ -218,7 +276,14 @@ function MoneyForm({
         placeholder="0.00"
         className="tabular-nums"
         value={values.amount}
-        onChange={(event) => change('amount', event.target.value)}
+        onChange={(event) => change('amount', normalizeAmount(event.target.value))}
+        // Leaving the field checks it, so a mistake shows before the button is clicked.
+        // An empty field is left alone: tabbing past it isn't a mistake yet.
+        onBlur={() => {
+          if (!values.amount.trim()) return;
+          const amountError = validateMoneyForm(values, action).amount;
+          setErrors((old) => ({ ...old, amount: amountError }));
+        }}
         error={errors.amount}
       />
       <TextField

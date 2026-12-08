@@ -7,7 +7,7 @@ import type { Account } from '../../api/types';
 
 export type MoneyFormValues = {
   amount: string;
-  targetNumber: string; // transfer only: the receiver's account number
+  targetNumber: string; // transfer only: the receiver's account number, or a name to search
   description: string;
 };
 
@@ -24,6 +24,13 @@ export function digitsOf(text: string): string {
   return text.replace(/\s/g, '');
 }
 
+// "50,25" -> "50.25". A phone set to Turkish shows a comma on the number keypad, and many
+// people write decimals with a comma. The field shows the dot right away, so what is on the
+// screen is exactly what is sent (the API only takes a dot).
+export function normalizeAmount(text: string): string {
+  return text.replace(/,/g, '.');
+}
+
 export function validateMoneyForm(values: MoneyFormValues, action: MoneyAction): MoneyFormErrors {
   const errors: MoneyFormErrors = {};
 
@@ -34,8 +41,10 @@ export function validateMoneyForm(values: MoneyFormValues, action: MoneyAction):
 
   if (action === 'transfer') {
     const number = digitsOf(values.targetNumber);
-    if (!number) errors.targetNumber = 'Enter the account number to send to.';
-    else if (!ACCOUNT_NUMBER.test(number)) errors.targetNumber = 'An account number has 10 digits.';
+    if (!number) errors.targetNumber = 'Find the account to send to.';
+    else if (!ACCOUNT_NUMBER.test(number)) {
+      errors.targetNumber = 'Pick an account from the list, or type its 10-digit number.';
+    }
   }
 
   return errors;

@@ -35,6 +35,16 @@ export type Account = {
   updatedAt: string;
 };
 
+// A search result when picking the receiver of a transfer: who owns it, no balance.
+export type AccountMatch = {
+  id: string;
+  accountNumber: string;
+  currency: Currency;
+  status: AccountStatus;
+  customerId: string;
+  customerName: string;
+};
+
 export type TransactionType = 'DEPOSIT' | 'WITHDRAWAL' | 'TRANSFER';
 
 // One line of an account's statement (read from the ledger on the server).

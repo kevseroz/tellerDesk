@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { apiRequest } from './client';
 import type {
   Account,
+  AccountMatch,
   AccountReport,
   AccountStatus,
   Currency,
@@ -19,6 +20,7 @@ export const accountKeys = {
   ofCustomer: (customerId: string) => ['accounts', 'of-customer', customerId] as const,
   detail: (id: string) => ['accounts', 'detail', id] as const,
   byNumber: (accountNumber: string) => ['accounts', 'by-number', accountNumber] as const,
+  search: (search: string, currency: Currency) => ['accounts', 'search', currency, search] as const,
   history: (id: string, query: HistoryQuery) => ['accounts', 'history', id, query] as const,
   report: (id: string, from: string, to: string) => ['accounts', 'report', id, from, to] as const,
 };
@@ -63,6 +65,21 @@ export function useAccountByNumber(accountNumber: string) {
     queryKey: accountKeys.byNumber(accountNumber),
     queryFn: () => apiRequest<Account>(`/accounts/by-number/${accountNumber}`),
     enabled: /^\d{10}$/.test(accountNumber),
+  });
+}
+
+// Accounts in this currency whose owner name or number contains `search`: for finding the
+// receiver of a transfer. Nothing is asked below 2 characters (the API's minimum).
+// keepPreviousData: the old list stays while the next one loads, so it doesn't flicker.
+export function useAccountSearch(search: string, currency: Currency) {
+  return useQuery({
+    queryKey: accountKeys.search(search, currency),
+    queryFn: () =>
+      apiRequest<{ data: AccountMatch[] }>('/accounts', { query: { search, currency } }).then(
+        (response) => response.data,
+      ),
+    enabled: search.length >= 2,
+    placeholderData: keepPreviousData,
   });
 }
 

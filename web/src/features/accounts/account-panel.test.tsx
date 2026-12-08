@@ -127,6 +127,19 @@ describe('AccountPanel on the customer page', () => {
     expect(within(card).getByText(/23,151\.00/)).toBeTruthy();
   });
 
+  it('copies the account number, without spaces', async () => {
+    fakeApi();
+    renderPage();
+    // setup() gives the test a fake clipboard that can be read back.
+    const user = userEvent.setup();
+
+    const card = await screen.findByRole('region', { name: 'Turkish lira account' });
+    await user.click(within(card).getByRole('button', { name: 'Copy account number' }));
+
+    expect(await navigator.clipboard.readText()).toBe('1000000042');
+    expect(await screen.findByText('Account number 1000 0000 42 copied')).toBeTruthy();
+  });
+
   it('lists the movements with sign, type and a link to the other account of a transfer', async () => {
     fakeApi({
       entries: [

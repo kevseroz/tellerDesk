@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../api/client';
 import type { Account } from '../../api/types';
-import { errorsFromApi, outcomeUnknown, targetProblem, validateMoneyForm } from './money-form';
+import {
+  errorsFromApi,
+  normalizeAmount,
+  outcomeUnknown,
+  targetProblem,
+  validateMoneyForm,
+} from './money-form';
 
 const form = (amount: string, targetNumber = '') => ({ amount, targetNumber, description: '' });
 
@@ -29,13 +35,23 @@ describe('validateMoneyForm', () => {
 
   it('needs a 10-digit account number for a transfer, spaces allowed', () => {
     expect(validateMoneyForm(form('5'), 'transfer').targetNumber).toBe(
-      'Enter the account number to send to.',
+      'Find the account to send to.',
     );
     expect(validateMoneyForm(form('5', '1000 0000'), 'transfer').targetNumber).toBe(
-      'An account number has 10 digits.',
+      'Pick an account from the list, or type its 10-digit number.',
     );
+    expect(validateMoneyForm(form('5', 'elif'), 'transfer').targetNumber).toMatch(/Pick an/);
     expect(validateMoneyForm(form('5', '1000 0000 05'), 'transfer')).toEqual({});
     expect(validateMoneyForm(form('5'), 'deposit').targetNumber).toBeUndefined();
+  });
+});
+
+describe('normalizeAmount', () => {
+  it('turns a decimal comma into a dot and leaves the rest', () => {
+    expect(normalizeAmount('50,25')).toBe('50.25');
+    expect(normalizeAmount('100.5')).toBe('100.5');
+    // Not guessed as a thousands separator: it becomes "1.000.50", which the check refuses.
+    expect(normalizeAmount('1,000,50')).toBe('1.000.50');
   });
 });
 
