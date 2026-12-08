@@ -8,6 +8,8 @@ export function accountRoutes(controller: AccountController): Router {
   router.post('/customers/:customerId/accounts', controller.create);
   router.get('/customers/:customerId/accounts', controller.listByCustomer);
 
+  // Find an account by the number people type (e.g. the target of a transfer).
+  router.get('/accounts/by-number/:accountNumber', controller.getByNumber);
   router.get('/accounts/:id', controller.getById);
   router.patch('/accounts/:id/status', controller.updateStatus);
 

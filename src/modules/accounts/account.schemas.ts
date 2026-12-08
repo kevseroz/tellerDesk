@@ -14,6 +14,11 @@ export const accountIdParamsSchema = z.object({
   id: z.uuid(),
 });
 
+// Account numbers come from a sequence that starts at 1000000001: always 10 digits.
+export const accountNumberParamsSchema = z.object({
+  accountNumber: z.string().regex(/^\d{10}$/, 'Account number must be 10 digits'),
+});
+
 // There is no "balance" field on purpose: a new account always starts at 0.
 // Money only comes in through a deposit, so every lira of a balance has a
 // ledger entry that explains it. (Unknown fields like "balance" are dropped by Zod.)

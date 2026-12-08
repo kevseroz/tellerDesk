@@ -30,6 +30,14 @@ export class AccountService {
     return account;
   }
 
+  async getByNumber(accountNumber: string): Promise<Account> {
+    const account = await this.accounts.findByNumber(accountNumber);
+    if (!account) {
+      throw new NotFoundError('Account', accountNumber);
+    }
+    return account;
+  }
+
   // A PASSIVE account can still be viewed, but cannot send or receive money.
   // That rule is checked by the transaction service (step 5), on the locked row.
   async updateStatus(id: string, status: AccountStatus): Promise<Account> {

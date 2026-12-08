@@ -1,6 +1,7 @@
 import type { RequestHandler } from 'express';
 import {
   accountIdParamsSchema,
+  accountNumberParamsSchema,
   createAccountSchema,
   customerIdParamsSchema,
   updateAccountStatusSchema,
@@ -26,6 +27,11 @@ export class AccountController {
   getById: RequestHandler = async (req, res) => {
     const { id } = accountIdParamsSchema.parse(req.params);
     res.json(await this.accounts.getById(id));
+  };
+
+  getByNumber: RequestHandler = async (req, res) => {
+    const { accountNumber } = accountNumberParamsSchema.parse(req.params);
+    res.json(await this.accounts.getByNumber(accountNumber));
   };
 
   updateStatus: RequestHandler = async (req, res) => {

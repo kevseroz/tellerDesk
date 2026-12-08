@@ -54,6 +54,14 @@ export class AccountRepository {
     return row && toAccount(row);
   }
 
+  // Uses the index behind the accounts_account_number_unique constraint.
+  async findByNumber(accountNumber: string): Promise<Account | undefined> {
+    const row = await this.db<AccountRow>('accounts')
+      .where({ account_number: accountNumber })
+      .first();
+    return row && toAccount(row);
+  }
+
   // Uses the accounts_customer_id_idx index.
   async findByCustomerId(customerId: string): Promise<Account[]> {
     const rows = await this.db<AccountRow>('accounts')

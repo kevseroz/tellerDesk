@@ -219,6 +219,30 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/accounts/by-number/{accountNumber}:
+    parameters:
+      - name: accountNumber
+        in: path
+        required: true
+        description: The 10-digit account number, e.g. 1000000005.
+        schema: { type: string, pattern: '^\d{10}$' }
+    get:
+      tags: [Accounts]
+      summary: Find an account by its account number
+      description: >
+        For forms where people type an account number, for example the target of a
+        transfer. The response has the customerId, so the owner's name can be shown
+        before money is sent.
+      responses:
+        '200':
+          description: The account.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Account' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/accounts/{id}/status:
     parameters:
       - $ref: '#/components/parameters/AccountId'

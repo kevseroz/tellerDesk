@@ -116,6 +116,33 @@ describe('GET /api/accounts/:id', () => {
   });
 });
 
+describe('GET /api/accounts/by-number/:accountNumber', () => {
+  it('finds an account by its 10-digit number', async () => {
+    const account = await openAccount({ currency: 'EUR' });
+
+    const res = await api.get(`/api/accounts/by-number/${account.accountNumber}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(account);
+  });
+
+  it('returns 404 for a number no account has', async () => {
+    const res = await api.get('/api/accounts/by-number/9999999999');
+
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe('NOT_FOUND');
+  });
+
+  it('returns 400 when the number is not 10 digits', async () => {
+    const res = await api.get('/api/accounts/by-number/12345');
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.details).toEqual([
+      { path: 'accountNumber', message: 'Account number must be 10 digits' },
+    ]);
+  });
+});
+
 describe('PATCH /api/accounts/:id/status', () => {
   it('makes an account PASSIVE and ACTIVE again', async () => {
     const account = await openAccount();
