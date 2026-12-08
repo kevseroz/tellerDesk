@@ -33,10 +33,13 @@ export function useCustomers(params: CustomerListParams) {
   });
 }
 
-export function useCustomer(id: string) {
+// `id` can be undefined while it is still loading from somewhere else (the account page
+// learns the customer id from the account). Then nothing is requested yet.
+export function useCustomer(id: string | undefined) {
   return useQuery({
-    queryKey: customerKeys.detail(id),
-    queryFn: () => apiRequest<Customer>(`/customers/${encodeURIComponent(id)}`),
+    queryKey: customerKeys.detail(id ?? ''),
+    queryFn: () => apiRequest<Customer>(`/customers/${encodeURIComponent(id ?? '')}`),
+    enabled: Boolean(id),
   });
 }
 

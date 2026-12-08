@@ -34,3 +34,31 @@ export type Account = {
   createdAt: string;
   updatedAt: string;
 };
+
+export type TransactionType = 'DEPOSIT' | 'WITHDRAWAL' | 'TRANSFER';
+
+// One line of an account's statement (read from the ledger on the server).
+export type HistoryEntry = {
+  id: string;
+  referenceNo: string; // e.g. TRX-20261208-00000042
+  type: TransactionType;
+  direction: 'CREDIT' | 'DEBIT'; // money in / money out
+  amount: string;
+  balanceAfter: string;
+  currency: Currency;
+  description: string | null;
+  counterpartyAccountId: string | null; // the other account of a transfer
+  createdAt: string;
+};
+
+// GET /reports/accounts/:id: openingBalance + totalIn - totalOut = closingBalance
+export type AccountReport = {
+  accountId: string;
+  currency: Currency;
+  from: string | null;
+  to: string | null;
+  openingBalance: string;
+  totalIn: string;
+  totalOut: string;
+  closingBalance: string;
+};

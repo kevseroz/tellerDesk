@@ -127,3 +127,60 @@ export function WalletIcon(props: ComponentProps<'svg'>) {
     </Icon>
   );
 }
+
+export function ArrowDownLeftIcon(props: ComponentProps<'svg'>) {
+  return (
+    <Icon {...props}>
+      <path d="M17 7 7 17" />
+      <path d="M17 17H7V7" />
+    </Icon>
+  );
+}
+
+export function ArrowUpRightIcon(props: ComponentProps<'svg'>) {
+  return (
+    <Icon {...props}>
+      <path d="M7 7h10v10" />
+      <path d="M7 17 17 7" />
+    </Icon>
+  );
+}
+
+export function SortIcon(props: ComponentProps<'svg'>) {
+  return (
+    <Icon {...props}>
+      <path d="m21 16-4 4-4-4" />
+      <path d="M17 20V4" />
+      <path d="m3 8 4-4 4 4" />
+      <path d="M7 4v16" />
+    </Icon>
+  );
+}
+
+export function ArrowDownIcon(props: ComponentProps<'svg'>) {
+  return (
+    <Icon {...props}>
+      <path d="M12 5v14" />
+      <path d="m19 12-7 7-7-7" />
+    </Icon>
+  );
+}
+
+export function ArrowUpIcon(props: ComponentProps<'svg'>) {
+  return (
+    <Icon {...props}>
+      <path d="m5 12 7-7 7 7" />
+      <path d="M12 19V5" />
+    </Icon>
+  );
+}
+
+export function InfoIcon(props: ComponentProps<'svg'>) {
+  return (
+    <Icon {...props}>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 16v-4" />
+      <path d="M12 8h.01" />
+    </Icon>
+  );
+}

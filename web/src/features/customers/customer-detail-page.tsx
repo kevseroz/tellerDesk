@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { useCustomerAccounts } from '../../api/accounts';
 import { isNotFoundError } from '../../api/client';
 import { useCustomer } from '../../api/customers';
@@ -10,17 +10,14 @@ import { NotFoundState } from '../../components/not-found-state';
 import { StatusBadge } from '../../components/status-badge';
 import { showToast } from '../../components/toaster';
 import { Button } from '../../components/ui/button';
-import {
-  CURRENCY_NAMES,
-  formatAccountNumber,
-  formatDate,
-  formatMoney,
-  initials,
-} from '../../format';
+import { formatAccountNumber, formatDate, formatMoney, initials } from '../../format';
+import { AccountPanel } from '../accounts/account-panel';
+import { accountUrl } from '../accounts/account-url';
 import { OpenAccountDialog } from '../accounts/open-account-dialog';
 
 export function CustomerDetailPage() {
-  const { customerId = '' } = useParams();
+  const { customerId = '', accountId } = useParams();
+  const navigate = useNavigate();
   const customer = useCustomer(customerId);
   const accounts = useCustomerAccounts(customerId);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -36,9 +33,13 @@ export function CustomerDetailPage() {
 
   function handleOpened(account: Account) {
     showToast(`${account.currency} account ${formatAccountNumber(account.accountNumber)} opened`);
+    navigate(accountUrl(account)); // show the new account straight away
   }
 
-  const hasAccounts = Boolean(accounts.data?.length);
+  // The account named in the URL, or the first one when the URL names none.
+  const selected = accountId
+    ? accounts.data?.find((account) => account.id === accountId)
+    : accounts.data?.[0];
 
   return (
     <div className="flex flex-col gap-6">
@@ -66,63 +67,56 @@ export function CustomerDetailPage() {
         <CustomerHeader customer={customer.data} />
       )}
 
-      <section aria-labelledby="accounts-title" className="flex flex-col gap-4">
-        {/* min-h: same height with or without the button, so nothing jumps. */}
-        <div className="flex min-h-10 flex-wrap items-center justify-between gap-3">
-          <h2 id="accounts-title" className="text-base font-semibold tracking-tight">
-            Accounts
-            {hasAccounts && (
-              <span className="ml-2 font-normal text-muted tabular-nums">
-                {accounts.data?.length}
-              </span>
-            )}
-          </h2>
-          {/* Only one main action on screen: with no accounts, the empty state has it. */}
-          {hasAccounts && customer.data && (
-            <Button variant="primary" onClick={() => setDialogOpen(true)}>
-              <PlusIcon />
-              Open account
-            </Button>
-          )}
+      {accounts.isPending ? (
+        <AccountsSkeleton />
+      ) : accounts.isError ? (
+        <div className="rounded-2xl bg-panel shadow-elev">
+          <ErrorState
+            title="Couldn't load the accounts"
+            error={accounts.error}
+            onRetry={() => accounts.refetch()}
+          />
         </div>
-
-        {accounts.isPending ? (
-          <AccountsSkeleton />
-        ) : accounts.isError ? (
-          <div className="rounded-2xl bg-panel shadow-elev">
-            <ErrorState
-              title="Couldn't load the accounts"
-              error={accounts.error}
-              onRetry={() => accounts.refetch()}
-            />
-          </div>
-        ) : hasAccounts ? (
-          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {accounts.data.map((account) => (
-              <AccountCard key={account.id} account={account} />
-            ))}
-          </ul>
-        ) : (
-          <div className="flex flex-col items-center gap-1 rounded-2xl bg-panel px-6 py-14 text-center shadow-elev">
-            <span className="mb-3 grid size-12 place-items-center rounded-full bg-lime-soft text-lime-ink">
-              <WalletIcon className="size-5" />
-            </span>
-            <p className="font-semibold">No accounts yet</p>
-            <p className="max-w-prose text-sm text-pretty text-muted">
-              Open an account in lira, dollars or euros. Then money can be deposited and sent.
-            </p>
-            <Button
-              variant="primary"
-              className="mt-4"
-              disabled={!customer.data}
-              onClick={() => setDialogOpen(true)}
-            >
-              <PlusIcon />
-              Open account
-            </Button>
-          </div>
-        )}
-      </section>
+      ) : accounts.data.length === 0 ? (
+        <div className="flex flex-col items-center gap-1 rounded-2xl bg-panel px-6 py-14 text-center shadow-elev">
+          <span className="mb-3 grid size-12 place-items-center rounded-full bg-lime-soft text-lime-ink">
+            <WalletIcon className="size-5" />
+          </span>
+          <p className="font-semibold">No accounts yet</p>
+          <p className="max-w-prose text-sm text-pretty text-muted">
+            Open an account in lira, dollars or euros. Then money can be deposited and sent.
+          </p>
+          <Button
+            variant="primary"
+            className="mt-4"
+            disabled={!customer.data}
+            onClick={() => setDialogOpen(true)}
+          >
+            <PlusIcon />
+            Open account
+          </Button>
+        </div>
+      ) : (
+        <>
+          <AccountTabs
+            accounts={accounts.data}
+            selectedId={selected?.id}
+            canOpen={Boolean(customer.data)}
+            onOpenAccount={() => setDialogOpen(true)}
+          />
+          {selected ? (
+            // key: a different account starts with fresh state (errors, typed filters).
+            <AccountPanel key={selected.id} account={selected} />
+          ) : (
+            <div className="flex flex-col items-center gap-1 rounded-2xl bg-panel px-6 py-14 text-center shadow-elev">
+              <p className="font-semibold">Account not found</p>
+              <p className="max-w-prose text-sm text-pretty text-muted">
+                This customer has no account with this link. Pick one of the accounts above.
+              </p>
+            </div>
+          )}
+        </>
+      )}
 
       {customer.data && (
         <OpenAccountDialog
@@ -137,43 +131,29 @@ export function CustomerDetailPage() {
   );
 }
 
+// Who the customer is, as one quiet line under the name: the accounts are the main thing.
 function CustomerHeader({ customer }: { customer: Customer }) {
+  const details = [
+    customer.email,
+    customer.phone,
+    `Customer since ${formatDate(customer.createdAt)}`,
+  ].filter(Boolean);
   return (
-    <section
-      aria-labelledby="customer-name"
-      className="flex flex-col gap-5 rounded-2xl bg-panel p-6 shadow-elev sm:flex-row sm:items-center"
-    >
+    <section aria-labelledby="customer-name" className="flex items-center gap-4">
       <span
         aria-hidden="true"
-        className="grid size-14 shrink-0 place-items-center rounded-full bg-lime-soft text-lg font-semibold text-lime-ink"
+        className="grid size-12 shrink-0 place-items-center rounded-full bg-lime-soft font-semibold text-lime-ink"
       >
         {initials(customer.fullName)}
       </span>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0">
         <h1
           id="customer-name"
           className="text-xl font-semibold tracking-tight text-balance break-words"
         >
           {customer.fullName}
         </h1>
-        <dl className="mt-3 grid gap-x-8 gap-y-2 text-sm sm:grid-cols-[auto_auto_auto] sm:justify-start">
-          <div className="min-w-0">
-            <dt className="text-xs text-muted">Email</dt>
-            <dd className="truncate" title={customer.email}>
-              {customer.email}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs text-muted">Phone</dt>
-            <dd className="tabular-nums">
-              {customer.phone ?? <span className="text-muted">—</span>}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs text-muted">Customer since</dt>
-            <dd className="tabular-nums">{formatDate(customer.createdAt)}</dd>
-          </div>
-        </dl>
+        <p className="mt-0.5 text-sm break-words text-muted tabular-nums">{details.join(' · ')}</p>
       </div>
     </section>
   );
@@ -181,49 +161,84 @@ function CustomerHeader({ customer }: { customer: Customer }) {
 
 const SYMBOLS: Record<string, string> = { TRY: '₺', USD: '$', EUR: '€' };
 
-function AccountCard({ account }: { account: Account }) {
-  const passive = account.status === 'PASSIVE';
+type TabsProps = {
+  accounts: Account[];
+  selectedId?: string;
+  canOpen: boolean;
+  onOpenAccount: () => void;
+};
+
+// One tab per account, with its balance, and a tile to open another one. The tabs are
+// links: the selected account is in the URL, so it survives a reload or the back button.
+// A grid, not a wrapping row: every row is filled edge to edge with tiles of the same
+// width (as many as fit, at least 15rem each), and "Open account" is simply the last tile.
+function AccountTabs({ accounts, selectedId, canOpen, onOpenAccount }: TabsProps) {
   return (
-    // The link's ::after covers the card, so the whole card opens the account.
-    <li className="relative flex flex-col rounded-2xl bg-panel p-5 shadow-elev transition-colors duration-150 hover:bg-hover">
-      <div className="flex items-center justify-between gap-3">
-        <span className="flex items-center gap-2.5 text-sm font-medium">
-          <span
-            aria-hidden="true"
-            className="grid size-8 place-items-center rounded-full bg-lime-soft font-semibold text-lime-ink"
+    <nav aria-label="Accounts">
+      <ul className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-2">
+        {accounts.map((account) => {
+          const selected = account.id === selectedId;
+          return (
+            <li key={account.id} className="flex">
+              <Link
+                to={accountUrl(account)}
+                aria-current={selected ? 'page' : undefined}
+                className={`flex flex-1 items-center gap-3 rounded-2xl px-4 py-3 transition-[background-color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${
+                  selected
+                    ? 'bg-lime-soft shadow-[inset_0_0_0_2px_var(--color-forest)]'
+                    : 'bg-panel shadow-elev hover:bg-hover'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`grid size-9 shrink-0 place-items-center rounded-full font-semibold text-lime-ink ${
+                    selected ? 'bg-white/70' : 'bg-lime-soft'
+                  }`}
+                >
+                  {SYMBOLS[account.currency]}
+                </span>
+                <span className="flex min-w-0 flex-col">
+                  <span className="text-xs text-muted tabular-nums">
+                    {account.currency} · {formatAccountNumber(account.accountNumber)}
+                  </span>
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="font-semibold tabular-nums">
+                      {formatMoney(account.balance, account.currency)}
+                    </span>
+                    {account.status === 'PASSIVE' && <StatusBadge status={account.status} />}
+                  </span>
+                </span>
+              </Link>
+            </li>
+          );
+        })}
+        <li className="flex">
+          <button
+            type="button"
+            disabled={!canOpen}
+            onClick={onOpenAccount}
+            className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-2xl border border-dashed border-field px-4 text-sm font-medium text-muted transition-[background-color,color,transform] duration-150 ease-out hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus active:scale-[0.96] disabled:pointer-events-none disabled:text-disabled-ink"
           >
-            {SYMBOLS[account.currency]}
-          </span>
-          {CURRENCY_NAMES[account.currency]}
-        </span>
-        <StatusBadge status={account.status} />
-      </div>
-      <p
-        className={`mt-6 text-2xl font-semibold tracking-tight tabular-nums ${passive ? 'text-muted' : ''}`}
-      >
-        {formatMoney(account.balance, account.currency)}
-      </p>
-      <Link
-        to={`/accounts/${account.id}`}
-        className="mt-1 text-sm text-muted tabular-nums outline-none after:absolute after:inset-0 after:rounded-2xl focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-focus"
-      >
-        Account {formatAccountNumber(account.accountNumber)}
-      </Link>
-    </li>
+            <PlusIcon />
+            Open account
+          </button>
+        </li>
+      </ul>
+    </nav>
   );
 }
 
 function CustomerHeaderSkeleton() {
   return (
-    <div role="status" className="flex items-center gap-5 rounded-2xl bg-panel p-6 shadow-elev">
+    <div role="status" className="flex items-center gap-4">
       <span className="sr-only">Loading customer…</span>
       <span
         aria-hidden="true"
-        className="size-14 shrink-0 animate-pulse rounded-full bg-hover motion-reduce:animate-none"
+        className="size-12 shrink-0 animate-pulse rounded-full bg-hover motion-reduce:animate-none"
       />
-      <div aria-hidden="true" className="flex flex-1 flex-col gap-3">
+      <div aria-hidden="true" className="flex flex-1 flex-col gap-2">
         <span className="h-6 w-64 max-w-full animate-pulse rounded bg-hover motion-reduce:animate-none" />
-        <span className="h-9 w-96 max-w-full animate-pulse rounded bg-hover motion-reduce:animate-none" />
+        <span className="h-4 w-80 max-w-full animate-pulse rounded bg-hover motion-reduce:animate-none" />
       </div>
     </div>
   );
@@ -231,15 +246,23 @@ function CustomerHeaderSkeleton() {
 
 function AccountsSkeleton() {
   return (
-    <div role="status" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    <div role="status" className="flex flex-col gap-5">
       <span className="sr-only">Loading accounts…</span>
-      {[0, 1].map((index) => (
-        <div
-          key={index}
-          aria-hidden="true"
-          className="h-[146px] animate-pulse rounded-2xl bg-panel shadow-elev motion-reduce:animate-none"
-        />
-      ))}
+      <div
+        aria-hidden="true"
+        className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-2"
+      >
+        {[0, 1].map((index) => (
+          <span
+            key={index}
+            className="h-16 animate-pulse rounded-2xl bg-panel shadow-elev motion-reduce:animate-none"
+          />
+        ))}
+      </div>
+      <div
+        aria-hidden="true"
+        className="h-72 animate-pulse rounded-3xl bg-lime-soft motion-reduce:animate-none"
+      />
     </div>
   );
 }

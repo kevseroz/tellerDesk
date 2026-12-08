@@ -1,5 +1,6 @@
 import { createBrowserRouter, Navigate } from 'react-router';
 import { AppLayout } from './components/app-layout';
+import { AccountRedirect } from './features/accounts/account-redirect';
 import { CustomerDetailPage } from './features/customers/customer-detail-page';
 import { CustomersPage } from './features/customers/customers-page';
 import { NotFoundPage } from './pages/not-found-page';
@@ -19,7 +20,11 @@ export const router = createBrowserRouter([
         children: [
           { index: true, element: <Navigate to="/customers" replace /> },
           { path: 'customers', element: <CustomersPage /> },
+          // One page for a customer and their accounts. Without an account in the URL,
+          // the customer's first account is shown.
           { path: 'customers/:customerId', element: <CustomerDetailPage /> },
+          { path: 'customers/:customerId/accounts/:accountId', element: <CustomerDetailPage /> },
+          { path: 'accounts/:accountId', element: <AccountRedirect /> },
           { path: 'reports', element: <ReportsPage /> },
           { path: '*', element: <NotFoundPage /> },
         ],

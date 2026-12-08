@@ -12,6 +12,13 @@ export function formatDate(iso: string): string {
   return dateFormat.format(new Date(iso));
 }
 
+const timeFormat = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
+
+// "2026-12-08T06:29:17.052Z" -> "09:29" (in the user's time zone)
+export function formatTime(iso: string): string {
+  return timeFormat.format(new Date(iso));
+}
+
 // "Ayşe Nur Karadeniz" -> "AK": the first letters of the first and last word.
 export function initials(fullName: string): string {
   const words = fullName.trim().split(/\s+/);
