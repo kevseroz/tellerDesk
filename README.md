@@ -16,6 +16,29 @@ The reasons for these choices, and what I rejected, are in [ARCHITECTURE.md](ARC
 **Stack:** Node.js 22, TypeScript, Express 5, PostgreSQL 16, Knex, Zod, pino, Vitest.
 The web app uses React 19, Vite, TanStack Query, Tailwind CSS and Recharts.
 
+## Screenshots
+
+The back-office web app, with made-up demo customers.
+
+**An account:** the balance with this month's money in and out, and its movements
+filtered to withdrawals between 50 and 1000, largest first.
+
+![Account page with the balance card and filtered movements](docs/screenshots/account.png)
+
+**A transfer:** the receiver was found by name, and the owner is shown before any money
+moves.
+
+![Transfer dialog with the receiver confirmed](docs/screenshots/transfer.png)
+
+**Reports:** the success rate and why transactions failed, money per currency, and a daily
+chart.
+
+![Reports page with the success-rate banner and the activity chart](docs/screenshots/reports.png)
+
+**Customers:** search by name or email.
+
+![Customers list filtered by a search](docs/screenshots/customers.png)
+
 ## Run it
 
 You need Docker.
