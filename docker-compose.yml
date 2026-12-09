@@ -9,7 +9,9 @@ services:
       POSTGRES_PASSWORD: yui
       POSTGRES_DB: yui
     ports:
-      - '5432:5432'
+      # Outside port can be changed if 5432 is taken: DB_PORT=5433 docker compose up
+      # (the API still reaches the database inside Docker on db:5432).
+      - '${DB_PORT:-5432}:5432'
     volumes:
       - pgdata:/var/lib/postgresql/data
       # Scripts here run once, on the first start with an empty volume.

@@ -47,6 +47,9 @@ You need Docker.
 docker compose up --build
 ```
 
+If port 5432 or 3000 is already in use, start with
+`DB_PORT=5433 API_PORT=3001 docker compose up --build` (the web app is then on port 3001).
+
 | What                  | Where                        |
 | --------------------- | ---------------------------- |
 | Web app               | http://localhost:3000        |
