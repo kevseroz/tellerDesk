@@ -1,29 +1,23 @@
 import { useState, type FormEvent } from 'react';
-import { useAccountByNumber, useAccountSearch, useCustomerAccounts } from '../../api/accounts';
-import { ApiError, errorMessage } from '../../api/client';
-import { useCustomer } from '../../api/customers';
 import { useMoveMoney, type MoneyAction } from '../../api/transactions';
 import type { Account } from '../../api/types';
-import { AlertIcon, CheckIcon } from '../../components/icons';
+import { AlertIcon } from '../../components/icons';
 import { showToast } from '../../components/toaster';
 import { Button } from '../../components/ui/button';
 import { Dialog } from '../../components/ui/dialog';
 import { TextField } from '../../components/ui/text-field';
 import { CURRENCY_NAMES, CURRENCY_SYMBOLS, formatAccountNumber, formatMoney } from '../../format';
-import { useDebouncedValue } from '../../use-debounced-value';
 import {
-  digitsOf,
   EMPTY_MONEY_FORM,
   errorsFromApi,
   hasErrors,
-  isValidAccountNumber,
   normalizeAmount,
   outcomeUnknown,
-  targetProblem,
   validateMoneyForm,
   type MoneyFormErrors,
   type MoneyFormValues,
 } from './money-form';
+import { ReceiverField, useReceiver } from './receiver-field';
 
 const TITLES: Record<MoneyAction, string> = {
   deposit: 'Deposit money',
@@ -87,39 +81,7 @@ function MoneyForm({
   const moveMoney = useMoveMoney();
 
   const transfer = action === 'transfer';
-  const targetNumber = digitsOf(values.targetNumber);
-  const target = useAccountByNumber(transfer ? targetNumber : '');
-  const owner = useCustomer(target.data?.customerId);
-  const ownAccounts = useCustomerAccounts(account.customerId);
-
-  // The customer's other accounts that can receive this money: one click to pick them.
-  const ownTargets = (ownAccounts.data ?? []).filter(
-    (other) =>
-      other.id !== account.id && other.currency === account.currency && other.status === 'ACTIVE',
-  );
-
-  // Not a full account number yet: search by name or part of the number. Picking a result
-  // fills in its number, and the lookup above takes over (same checks as a typed number).
-  const searchText =
-    transfer && !isValidAccountNumber(values.targetNumber) ? values.targetNumber.trim() : '';
-  const debouncedSearch = useDebouncedValue(searchText);
-  const search = useAccountSearch(debouncedSearch, account.currency);
-  const showMatches = searchText.length >= 2;
-  const waiting = debouncedSearch !== searchText || search.isFetching;
-  const matches = (search.data ?? []).filter((match) => match.id !== account.id);
-
-  // What's wrong with the receiver the typed number points to, if anything.
-  let lookupError: string | undefined;
-  if (transfer && isValidAccountNumber(values.targetNumber)) {
-    if (target.isError) {
-      lookupError =
-        target.error instanceof ApiError && target.error.status === 404
-          ? 'No account has this number.'
-          : errorMessage(target.error);
-    } else if (target.data) {
-      lookupError = targetProblem(account, target.data);
-    }
-  }
+  const receiver = useReceiver(account, transfer ? values.targetNumber : '');
 
   function change(field: keyof MoneyFormValues, value: string) {
     setValues((old) => ({ ...old, [field]: value }));
@@ -132,8 +94,8 @@ function MoneyForm({
 
     const found = validateMoneyForm(values, action);
     if (transfer && !found.targetNumber) {
-      if (lookupError) found.targetNumber = lookupError;
-      else if (!target.data) found.targetNumber = 'Wait until the account is found.';
+      if (receiver.problem) found.targetNumber = receiver.problem;
+      else if (!receiver.account) found.targetNumber = 'Wait until the account is found.';
     }
     setErrors(found);
     if (hasErrors(found)) return; // nothing is sent while something is wrong
@@ -141,8 +103,8 @@ function MoneyForm({
     const amount = values.amount.trim();
     const description = values.description.trim();
     const body: Record<string, string> =
-      transfer && target.data
-        ? { sourceAccountId: account.id, targetAccountId: target.data.id, amount }
+      transfer && receiver.account
+        ? { sourceAccountId: account.id, targetAccountId: receiver.account.id, amount }
         : { accountId: account.id, amount };
     if (description) body.description = description;
 
@@ -166,106 +128,19 @@ function MoneyForm({
 
   const busy = moveMoney.isPending;
   const amountIsValid = !validateMoneyForm(values, 'deposit').amount;
-  const targetError = errors.targetNumber ?? lookupError;
 
   return (
     <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-4">
       <AccountTile label={action === 'deposit' ? 'Into' : 'From'} account={account} />
 
       {transfer && (
-        <div className="flex flex-col gap-2">
-          <TextField
-            label="To account"
-            name="targetNumber"
-            autoComplete="off"
-            placeholder="Name or account number"
-            className="tabular-nums"
-            value={values.targetNumber}
-            onChange={(event) => change('targetNumber', event.target.value)}
-            error={targetError}
-            hint={
-              target.data && !lookupError ? (
-                <span className="flex items-center gap-1.5 text-sm text-green">
-                  <CheckIcon />
-                  {owner.data?.fullName ?? '…'} · {CURRENCY_NAMES[target.data.currency]} account
-                </span>
-              ) : target.isLoading ? (
-                'Looking up the account…'
-              ) : (
-                "Type the receiver's name or account number."
-              )
-            }
-          />
-          {showMatches && (
-            <div className="rounded-xl bg-bg p-1">
-              {search.isError ? (
-                <p className="px-3 py-2 text-sm text-danger">{errorMessage(search.error)}</p>
-              ) : matches.length === 0 ? (
-                <p className="px-3 py-2 text-sm text-muted">
-                  {waiting
-                    ? 'Searching…'
-                    : `No ${account.currency} account matches “${searchText}”.`}
-                </p>
-              ) : (
-                <ul
-                  aria-label="Matching accounts"
-                  className={`flex max-h-56 flex-col gap-0.5 overflow-y-auto transition-opacity duration-150 ${waiting ? 'opacity-60' : ''}`}
-                >
-                  {matches.map((match) => {
-                    const passive = match.status === 'PASSIVE';
-                    return (
-                      <li key={match.id}>
-                        {/* A passive account is listed but can't be picked: the label says why. */}
-                        <button
-                          type="button"
-                          disabled={passive}
-                          onClick={() =>
-                            change('targetNumber', formatAccountNumber(match.accountNumber))
-                          }
-                          className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors duration-150 ease-out hover:bg-panel focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus disabled:cursor-not-allowed disabled:text-muted disabled:hover:bg-transparent"
-                        >
-                          <span title={match.customerName} className="min-w-0 truncate font-medium">
-                            {match.customerName}
-                          </span>
-                          {passive && <span className="shrink-0 text-xs">· Passive</span>}
-                          <span className="ml-auto shrink-0 whitespace-nowrap text-muted tabular-nums">
-                            {match.currency} · {formatAccountNumber(match.accountNumber)}
-                          </span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-              {/* Read out by screen readers when the results change. */}
-              <p role="status" className="sr-only">
-                {!waiting && !search.isError && `${matches.length} accounts found`}
-              </p>
-            </div>
-          )}
-          {ownTargets.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-muted">Own accounts:</span>
-              {ownTargets.map((other) => {
-                const picked = targetNumber === other.accountNumber;
-                return (
-                  <button
-                    key={other.id}
-                    type="button"
-                    aria-pressed={picked}
-                    onClick={() => change('targetNumber', formatAccountNumber(other.accountNumber))}
-                    className={`h-8 rounded-full px-3 text-xs tabular-nums transition-[background-color,color,transform] duration-150 ease-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus active:scale-[0.96] ${
-                      picked ? 'bg-forest text-lime' : 'bg-bg text-muted hover:text-ink'
-                    }`}
-                  >
-                    {formatAccountNumber(other.accountNumber)} ·{' '}
-                    {formatMoney(other.balance, other.currency)}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        <ReceiverField
+          source={account}
+          value={values.targetNumber}
+          onChange={(value) => change('targetNumber', value)}
+          receiver={receiver}
+          error={errors.targetNumber ?? receiver.problem}
+        />
       )}
 
       <TextField

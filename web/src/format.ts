@@ -79,3 +79,8 @@ export const CURRENCY_NAMES: Record<string, string> = {
   USD: 'US dollar',
   EUR: 'Euro',
 };
+
+// "1 deposit", "3 deposits": English only needs an "s" for the words used here.
+export function plural(count: number, word: string): string {
+  return `${count} ${count === 1 ? word : `${word}s`}`;
+}

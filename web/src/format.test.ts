@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatAccountNumber, formatDayRange, formatMoney, initials } from './format';
+import { formatAccountNumber, formatDayRange, formatMoney, initials, plural } from './format';
 
 describe('formatMoney', () => {
   it('shows the currency symbol and two decimals', () => {
@@ -40,5 +40,13 @@ describe('initials', () => {
 
   it('uses Turkish capitals (i -> İ)', () => {
     expect(initials('ilker işık')).toBe('İİ');
+  });
+});
+
+describe('plural', () => {
+  it('adds an "s" to every count but 1', () => {
+    expect(plural(1, 'deposit')).toBe('1 deposit');
+    expect(plural(0, 'deposit')).toBe('0 deposits');
+    expect(plural(3, 'deposit')).toBe('3 deposits');
   });
 });
