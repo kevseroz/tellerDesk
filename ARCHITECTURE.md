@@ -7,8 +7,10 @@ what it costs. How to run it is in the [README](README.md).
 
 - Money moves inside **one database transaction** that **locks the account rows** first,
   always in the same order.
-- Every movement is written to an **append-only, double-entry ledger**. The balance on the
-  account is a cached value, written in the same transaction.
+- Every movement is written to an **append-only ledger**. A transfer is double-entry: a
+  debit and a credit in the same transaction. A deposit or withdrawal is one entry (see
+  "Known limitations"). The balance on the account is a cached value, written in the same
+  transaction.
 - The **database enforces the rules** too: no negative balance, history can't be edited,
   unique keys. A bug in the code can't break them.
 - A retried request with the same **Idempotency-Key** never moves money twice.
@@ -141,8 +143,8 @@ Both read 100, both pass the check, and the balance ends at −60.
 
 **Decision:** in one database transaction:
 
-1. Lock the accounts with `SELECT … FOR UPDATE`. A second request for the same account
-   waits here.
+1. Lock the accounts with `SELECT … FOR NO KEY UPDATE`. A second request for the same
+   account waits here.
 2. Check status, currency and balance **on the locked rows**. The rules are a pure function
    (`transaction.rules.ts`).
 3. Write the ledger entries and the new balances, and mark the transaction `SUCCESS`.
@@ -151,6 +153,14 @@ Both read 100, both pass the check, and the balance ends at −60.
 **Deadlocks:** a transfer A→B locks A then B. At the same moment B→A locks B then A, and
 both would wait forever. Every request locks its accounts **sorted by id**, so that cycle
 can't form.
+
+**Why `FOR NO KEY UPDATE`, not `FOR UPDATE`:** both stop a second request from changing the
+same balance. But `FOR UPDATE` also blocks the foreign-key check PostgreSQL runs when a
+new `transactions` row references the account, and those checks don't follow the sorted
+order. So transfers still deadlocked, even with sorted locking. `FOR NO KEY UPDATE` lets
+foreign-key checks through, and an account's id never changes, so nothing is lost.
+Measured with the 50 + 50 opposite transfers: with `FOR UPDATE`, 12–33 of the 100 failed
+with a deadlock. With `FOR NO KEY UPDATE`, none did.
 
 **Isolation level:** PostgreSQL's default, `READ COMMITTED`, is enough, because the row
 locks do the protecting.
@@ -351,6 +361,17 @@ Integration tests use their own `yui_test` database:
   database whose name doesn't end in `_test`.
 - Each test creates its own customers and accounts, so tests don't depend on each other.
   History can't be deleted anyway.
+
+### Do the tests catch real bugs?
+
+A passing test only proves something if it fails when the code is wrong. So I removed each
+protection on purpose, ran the tests, and put it back:
+
+- **No row lock:** all 20 parallel withdrawals of 10 succeeded, so 200 was taken from an
+  account holding 100. The concurrency test failed.
+- **No sorted lock order:** 89 of the 100 opposite transfers failed with a deadlock. The
+  concurrency test failed.
+- **A broken business rule or report query:** the matching unit test or report test failed.
 
 ## 12. Web app
 

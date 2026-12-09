@@ -6,7 +6,8 @@ back-office web app for bank staff.
 
 The API makes sure that money is never lost or created by mistake:
 
-- every movement is written to a double-entry ledger that can't be changed;
+- every movement is written to an append-only ledger that can't be changed, and a transfer
+  is a debit and a credit in the same database transaction (double-entry);
 - accounts are locked while money moves, so parallel requests can't overspend a balance;
 - an `Idempotency-Key` means a retried request never moves money twice.
 
