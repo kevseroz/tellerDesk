@@ -1,0 +1,187 @@
+# YUI: Financial Transactions & Money Transfer System
+
+A REST API for a small bank: customers, accounts in TRY / USD / EUR, deposits,
+withdrawals, transfers between accounts, account history and reports. It comes with a
+back-office web app for bank staff.
+
+The API makes sure that money is never lost or created by mistake:
+
+- every movement is written to a double-entry ledger that can't be changed;
+- accounts are locked while money moves, so parallel requests can't overspend a balance;
+- an `Idempotency-Key` means a retried request never moves money twice.
+
+The reasons for these choices, and what I rejected, are in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+**Stack:** Node.js 22, TypeScript, Express 5, PostgreSQL 16, Knex, Zod, pino, Vitest.
+The web app uses React 19, Vite, TanStack Query, Tailwind CSS and Recharts.
+
+## Run it
+
+You need Docker.
+
+```sh
+docker compose up --build
+```
+
+| What                  | Where                        |
+| --------------------- | ---------------------------- |
+| Web app               | http://localhost:3000        |
+| API docs (Swagger UI) | http://localhost:3000/docs   |
+| Health check          | http://localhost:3000/health |
+
+The API key is `dev-api-key-change-me`. The web app asks for it once. API requests send it
+in the `X-API-Key` header.
+
+Migrations run automatically when the API container starts. To use different values,
+set them when starting: `API_KEY=... API_PORT=3001 docker compose up --build`.
+
+## Try the API
+
+Every route is under `/api` and needs the key. Amounts are **strings** with at most
+2 decimals (`"100.50"`), so no precision is lost on the way. Each money request needs
+its own `Idempotency-Key`: any unique string, for example a UUID.
+
+```sh
+KEY='X-API-Key: dev-api-key-change-me'
+API=http://localhost:3000/api
+
+# 1. A customer, then an account for them (use the "id" from each answer)
+curl -s -X POST $API/customers -H "$KEY" -H 'Content-Type: application/json' \
+  -d '{"fullName": "Ada Yılmaz", "email": "ada@example.com"}'
+curl -s -X POST $API/customers/<customerId>/accounts -H "$KEY" -H 'Content-Type: application/json' \
+  -d '{"currency": "TRY"}'
+
+# 2. Put money in
+curl -s -X POST $API/transactions/deposit -H "$KEY" -H 'Content-Type: application/json' \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"accountId": "<accountId>", "amount": "500.00"}'
+
+# 3. Send some of it to another TRY account
+curl -s -X POST $API/transactions/transfer -H "$KEY" -H 'Content-Type: application/json' \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"sourceAccountId": "<accountId>", "targetAccountId": "<otherAccountId>", "amount": "120.25", "description": "Rent"}'
+
+# 4. History of the account, and two reports
+curl -s "$API/accounts/<accountId>/transactions?type=TRANSFER&from=2026-12-01&sortBy=amount&sortOrder=desc" -H "$KEY"
+curl -s "$API/reports/periodic?period=week" -H "$KEY"
+curl -s "$API/reports/status" -H "$KEY"
+```
+
+If you send the same request again with the same key, you get the first answer back,
+with an `Idempotent-Replayed: true` header, and no money moves. The same key with a
+different body is refused.
+
+### Endpoints
+
+|                                                                        |                                                                                                   |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `POST/GET /api/customers`, `GET/PATCH /api/customers/:id`              | Create, list (paged, search by name or email), read and edit customers                            |
+| `POST/GET /api/customers/:id/accounts`                                 | Open an account, list a customer's accounts                                                       |
+| `GET /api/accounts/:id`, `GET /api/accounts/by-number/:number`         | One account, with its balance                                                                     |
+| `PATCH /api/accounts/:id/status`                                       | `ACTIVE` or `PASSIVE` (a passive account can't send or receive money)                             |
+| `GET /api/accounts?search=&currency=`                                  | Find an account by owner name or part of its number (used for picking a transfer receiver)        |
+| `POST /api/transactions/deposit` · `/withdraw` · `/transfer`           | Move money (needs `Idempotency-Key`)                                                              |
+| `GET /api/transactions/:referenceNo`                                   | One transaction and what it did to each account                                                   |
+| `GET /api/accounts/:id/transactions`                                   | Account history: date range, type, min/max amount, sorting, pages                                 |
+| `GET /api/reports/summary` · `/periodic` · `/status` · `/accounts/:id` | Money in/out per currency, per day/week/month, success and failure rates, one account's statement |
+
+The full contract, with every field and error, is in [docs/openapi.yaml](docs/openapi.yaml)
+and at `/docs`.
+
+### Errors
+
+Every error has the same shape:
+
+```json
+{
+  "error": {
+    "code": "INSUFFICIENT_FUNDS",
+    "message": "Account balance is not enough",
+    "details": { "referenceNo": "TRX-20261209-00000042" }
+  }
+}
+```
+
+| Status | When                                                                                                                        |
+| ------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `400`  | The request is invalid (missing field, an amount like `10.123`, a bad date)                                                 |
+| `401`  | No API key, or a wrong one                                                                                                  |
+| `404`  | The customer, account or transaction doesn't exist                                                                          |
+| `409`  | It clashes with existing data: an email that's already used, or a request with this key is still running                    |
+| `422`  | A business rule says no: not enough balance, passive account, different currencies, or a key reused for a different request |
+
+A transfer refused by a business rule is still saved, as `FAILED` with its reason.
+That way it shows up in the reports.
+
+## Develop locally
+
+You need Node.js 22 and Docker (for PostgreSQL).
+
+```sh
+npm ci
+cp .env.example .env
+npm run db:up          # PostgreSQL only, in Docker
+npm run db:migrate
+npm run dev            # API on http://localhost:3000
+```
+
+The web app, in a second terminal. Vite forwards `/api` to the API, so no CORS setup
+is needed:
+
+```sh
+cd web
+npm ci
+npm run dev            # http://localhost:5173
+```
+
+## Tests
+
+```sh
+npm run db:up          # the integration tests need PostgreSQL
+npm test               # API: unit + integration tests
+npm run test:unit      # only the unit tests, no database needed
+cd web && npm test     # web app
+```
+
+- **Unit tests** check the business rules, validation, config and error handling without
+  a database.
+- **Integration tests** call the real HTTP API against a real PostgreSQL. They include
+  the concurrency tests in [tests/integration/concurrency.test.ts](tests/integration/concurrency.test.ts):
+  - 20 parallel withdrawals from one account;
+  - 50 + 50 transfers between two accounts in both directions at once;
+  - transfers in a circle;
+  - the same key sent 5 times at once;
+  - a final check that every balance equals the sum of its ledger.
+- Integration tests use a separate `yui_test` database, never the development data.
+  Docker creates it the first time the database volume is created. If your volume is
+  older than that: `docker compose exec db createdb -U yui yui_test`.
+- **Web tests** (Vitest and Testing Library) cover the forms, filters, the date picker and
+  the pages, with a mocked API.
+
+Also: `npm run typecheck`, `npm run lint` and `npm run format:check` (the web app has the
+same first two).
+
+## Project layout
+
+```
+src/
+  app.ts, server.ts      the Express app (no port, so tests can use it) and the process that starts it
+  container.ts           creates repositories → services → controllers, in one place
+  config/                environment variables, checked with Zod at startup
+  db/                    Knex, migrations (schema, constraints, indexes, triggers)
+  modules/               one folder per feature: routes → controller → service → repository
+    customers/ accounts/ transactions/ history/ reports/
+  shared/                errors, middlewares (request id + logs, API key, errors), money, dates, pages
+  web-app.ts             serves the built web app in production
+tests/unit, tests/integration
+web/                     the back-office web app (React)
+docs/                    OpenAPI spec, EXPLAIN ANALYZE of the history query, UI design notes
+```
+
+## More documents
+
+- [ARCHITECTURE.md](ARCHITECTURE.md): the decisions, the alternatives and what I'd do with
+  more time.
+- [docs/explain-account-history.md](docs/explain-account-history.md): how PostgreSQL runs
+  the history query on 200,000 rows, and which index it uses.
+- [docs/ui-design.md](docs/ui-design.md): how the look of the web app was chosen.

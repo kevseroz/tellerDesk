@@ -1,0 +1,405 @@
+# Architecture decisions
+
+The decisions that shape this project. Each one says what I chose, why, what I rejected and
+what it costs. How to run it is in the [README](README.md).
+
+## The short version
+
+- Money moves inside **one database transaction** that **locks the account rows** first,
+  always in the same order.
+- Every movement is written to an **append-only, double-entry ledger**. The balance on the
+  account is a cached value, written in the same transaction.
+- The **database enforces the rules** too: no negative balance, history can't be edited,
+  unique keys. A bug in the code can't break them.
+- A retried request with the same **Idempotency-Key** never moves money twice.
+- Reports are calculated **in SQL**, so Node only receives the result rows.
+
+## 1. Layers, one folder per feature
+
+```
+HTTP → routes → controller → service → repository → PostgreSQL
+```
+
+- **Controller:** reads the request, checks it with a Zod schema, calls the service and
+  sends the response. No business logic.
+- **Service:** the business rules, and where a database transaction starts and ends.
+- **Repository:** SQL only.
+- **`container.ts`:** the one place where repositories, services and controllers are
+  created and passed to each other through their constructors. The unit tests pass fake
+  repositories the same way.
+
+The code is grouped by feature (`modules/transactions/`, `modules/reports/` ...), so a
+change to transfers stays in one folder.
+
+**Rejected:**
+
+- **NestJS:** it would give me modules and dependency injection, but I'd spend the time
+  learning the framework instead of building the system. My own small layers do the same
+  job, and every part of them can be explained.
+- **One folder per kind of file** (`controllers/`, `services/` ...): one feature would be
+  spread over five folders.
+
+**Trade-off:** a little more wiring by hand in `container.ts`.
+
+## 2. Two tables for money: `transactions` and `ledger_entries`
+
+**Decision:**
+
+- A `transactions` row is the **request**: what was asked for (type, amount, accounts) and
+  how it ended (`PENDING` → `SUCCESS` or `FAILED`, with a reason).
+- `ledger_entries` are **what actually happened to each account**:
+  - a deposit is 1 `CREDIT`;
+  - a withdrawal is 1 `DEBIT`;
+  - a transfer is 1 `DEBIT` + 1 `CREDIT`, in the same transaction.
+- Each entry stores `balance_after`.
+
+**Why:**
+
+- Account history is a simple, indexed read of one account's entries, whatever the
+  transaction type.
+- `balance_after` makes a statement possible without adding anything up.
+- A failed attempt has a `transactions` row but no entries, so the reports can count
+  failures without them ever touching a balance.
+
+**`accounts.balance` is a cache of the ledger:**
+
+- It's updated in the same database transaction as the entry, so the two can't disagree.
+- A test checks that every balance equals the sum of its ledger entries.
+
+**Rejected:**
+
+- **Only a `transactions` table:** a transfer is one row that touches two accounts, so
+  per-account history and checking a balance get messy.
+- **Calculating the balance from the ledger on every read:** always correct, but it gets
+  slower as history grows. The cached balance gives speed, and the ledger still proves it.
+
+**Trade-off:** two writes per account per movement, and the balance must only ever be
+changed together with an entry. Only the transaction service does that.
+
+## 3. Money is exact: `NUMERIC(19,4)`, strings, decimal.js
+
+**Decision:**
+
+- **Database:** amounts are `NUMERIC(19,4)`.
+- **API:** amounts travel as **strings** with at most 2 decimals (`"100.50"`). Anything
+  else is a `400`, for example `10.123` or a JSON number.
+- **Code:** amount maths uses `decimal.js`, never a JavaScript `number`.
+
+**Why:**
+
+- `0.1 + 0.2 !== 0.3` with floats.
+- A JSON number is already a float when it's parsed, so precision can be lost before my
+  code even sees it.
+- The `pg` driver returns `NUMERIC` as a string, so it stays a string all the way through.
+- I **reject** a third decimal instead of rounding it, so money is never changed silently.
+
+**Rejected:** whole minor units (kuruş as `BIGINT`). They're also exact and a little faster,
+but every amount would need converting at the edges, and `NUMERIC` is easier to read in SQL.
+
+**Trade-off:** clients must send strings. The OpenAPI spec and the error message say so.
+
+## 4. The database enforces the rules too
+
+Validation in the code gives clear error messages. Constraints in the database keep the
+data right even if the code has a bug, or a script writes to the tables directly.
+
+- `CHECK (balance >= 0)` on accounts, and on `balance_after` in the ledger: the last line of
+  defence against overspending.
+- `CHECK` that each transaction type has exactly the accounts it needs:
+  - a deposit has only a target;
+  - a withdrawal has only a source;
+  - a transfer has two different accounts.
+- **History can't be changed.** Triggers refuse:
+  - `UPDATE`, `DELETE` and `TRUNCATE` on `ledger_entries`;
+  - `DELETE` and `TRUNCATE` on `transactions`.
+
+  A transaction can only move from `PENDING` to `SUCCESS` or `FAILED` once. After that it's
+  frozen. A mistake would be fixed with a new, reversing transaction.
+
+- `UNIQUE` on `lower(email)`, so `Ali@mail.com` and `ali@mail.com` are the same customer.
+  `UNIQUE` on `account_number`, `reference_no` and `idempotency_key`.
+- **Sequences give the numbers:**
+  - account numbers have 10 digits (`1000000001`, ...);
+  - reference numbers look like `TRX-20261209-00000042`.
+
+  Two requests at the same moment can never get the same number, so there's no "pick a
+  random number, check it, retry" code.
+
+**Indexes:**
+
+- `ledger_entries (account_id, created_at DESC, id DESC)`: the history query. It's already
+  in the right order, so there's no sort. See
+  [docs/explain-account-history.md](docs/explain-account-history.md).
+- `transactions (created_at)`: the reports' date ranges.
+- A partial index on `PENDING` transactions: for finding stuck ones (see 6).
+- `accounts (customer_id)`: PostgreSQL doesn't index foreign keys on its own.
+
+## 5. Concurrency: lock the rows, always in the same order
+
+**The problem:** an account holds 100. Two withdrawals of 80 arrive at the same moment.
+Both read 100, both pass the check, and the balance ends at −60.
+
+**Decision:** in one database transaction:
+
+1. Lock the accounts with `SELECT … FOR UPDATE`. A second request for the same account
+   waits here.
+2. Check status, currency and balance **on the locked rows**. The rules are a pure function
+   (`transaction.rules.ts`).
+3. Write the ledger entries and the new balances, and mark the transaction `SUCCESS`.
+4. Commit, which releases the locks.
+
+**Deadlocks:** a transfer A→B locks A then B. At the same moment B→A locks B then A, and
+both would wait forever. Every request locks its accounts **sorted by id**, so that cycle
+can't form.
+
+**Isolation level:** PostgreSQL's default, `READ COMMITTED`, is enough, because the row
+locks do the protecting.
+
+**Proof** ([tests/integration/concurrency.test.ts](tests/integration/concurrency.test.ts)):
+
+- 20 parallel withdrawals of 10 from 100 → exactly 10 succeed, and the balance is 0;
+- 50 + 50 opposite transfers at once → no deadlock, and the total is unchanged;
+- a circle of transfers A→B→C→A → no deadlock;
+- the same key 5 times at once → the money moves once;
+- afterwards, every balance equals the sum of its ledger.
+
+The tests check final state, not timing, so they aren't flaky.
+
+**Rejected:**
+
+- **Optimistic locking** (a `version` column and retries): good when conflicts are rare. On
+  a busy account they aren't, so I'd need retry loops everywhere.
+- **One conditional `UPDATE`** (`… SET balance = balance - x WHERE balance >= x`): fast and
+  fine for a single withdrawal. A transfer also needs status and currency checks on two
+  accounts, and explicit locks keep those in one readable place.
+- **`SERIALIZABLE`:** it also works, but it needs retries on serialization errors.
+- **A lock in Node's memory:** it breaks as soon as there are two API instances.
+
+**Trade-off:** requests on one very busy account queue behind each other. Each transaction
+is a few short queries, so the wait is small. For a truly hot account, see "With more time".
+
+## 6. A transaction's life: PENDING → SUCCESS or FAILED
+
+1. **Check that the accounts exist.** If not, it's a `404`, and nothing is recorded.
+2. **Insert the transaction as `PENDING`, in its own short commit.** This gives it a
+   reference number and claims the idempotency key.
+3. **Move the money** (section 5). If a business rule says no:
+   - everything is rolled back;
+   - the transaction is set to `FAILED` with the reason;
+   - the client gets a `422` with the reference number.
+
+   `FAILED` is recorded because a refused attempt is a real event: the reports show the
+   failure rate and its reasons, and staff can look it up.
+
+4. **If the server crashes, or the database goes away, between steps 2 and 3,** nothing has
+   moved and the row stays `PENDING`. A scheduled job could mark old `PENDING` rows as
+   `FAILED`. The partial index is there for that job; I didn't build the job (see
+   "With more time").
+
+## 7. Idempotency-Key
+
+Every money request must send an `Idempotency-Key` header. It's stored with a `UNIQUE`
+constraint, so the database, not the code, decides which of two parallel copies wins.
+
+**When a key comes again:**
+
+| The first request    | The answer now                                                             |
+| -------------------- | -------------------------------------------------------------------------- |
+| `SUCCESS`            | The same `201` and body, plus `Idempotent-Replayed: true`. No money moves. |
+| `FAILED`             | The same `422`                                                             |
+| Still `PENDING`      | `409 TRANSACTION_IN_PROGRESS`: try again later                             |
+| Had a different body | `422 IDEMPOTENCY_KEY_REUSED`: the client has a bug                         |
+
+**In the web app:**
+
+- A money form makes a new key each time it opens, and again whenever a field changes,
+  because a changed form is a new request.
+- It **keeps** the key only when the answer was lost (a network error or a 5xx), so
+  pressing the button again is a safe retry.
+
+**Rejected:** relying on the button being disabled. That stops double clicks, but not a
+network retry or a second tab.
+
+## 8. Account history
+
+`GET /api/accounts/:id/transactions` supports:
+
+- a date range;
+- type;
+- a minimum and maximum amount;
+- sorting by `createdAt` or `amount`;
+- pages of up to 100 rows, with a total count.
+
+**Safety:**
+
+- Filters are always query **parameters**, never string concatenation.
+- The sort field comes from a **whitelist** of names that the repository maps to columns,
+  so `?sortBy=amount; DROP TABLE …` is a `400`.
+
+**Pagination:** offset pages (`page`, `pageSize`) with an `id` tie-breaker, so a row never
+shows up on two pages.
+
+**Rejected:** keyset (cursor) pagination is faster on very deep pages, but the UI shows page
+numbers and a total, which offsets give directly.
+
+**Trade-off:** page 5,000 of a huge account would be slow. Nobody pages that far by hand;
+an export or an infinite scroll would use keyset pagination.
+
+## 9. Reports are SQL
+
+The work happens in PostgreSQL with `GROUP BY`, `SUM`, `COUNT … FILTER (WHERE …)` and
+`date_trunc('day' | 'week' | 'month', …)`. Node gets a few result rows, never thousands
+of transactions.
+
+**What the reports do:**
+
+- **Money is always grouped per currency.** Adding TRY and USD together means nothing.
+- **Amounts count `SUCCESS` only** (money that really moved). **Counts include `FAILED`**
+  (attempts).
+- **Transfers are shown on their own.** They move money inside the bank, so they aren't
+  "money in" or "money out" of it.
+- **The period name** goes into `date_trunc` from a whitelist.
+- **Days are Istanbul days** (see below).
+
+**The account report** is a statement:
+
+- the opening balance is the last `balance_after` before the range;
+- then money in and out;
+- then the closing balance.
+
+Each balance is read from one index entry.
+
+**At a larger scale:** a read replica for reports, or materialized views refreshed every
+few minutes.
+
+### Days are Istanbul days
+
+**Decision:** every place that cuts time into days uses one constant,
+`BUSINESS_TIME_ZONE = 'Europe/Istanbul'`, in `src/shared/date-range.ts`:
+
+- the `from` / `to` filters of the history and the reports;
+- `date_trunc` for days, weeks and months, on `created_at AT TIME ZONE 'Europe/Istanbul'`;
+- the opening and closing balance of the account report.
+
+Timestamps are still stored as `TIMESTAMPTZ` and returned in UTC. Only the day cut
+changes.
+
+**Why:** the bank and its staff are in Istanbul. A transfer at 00:30 on 8 Dec is an
+8 Dec transfer to them, but in UTC it's still 7 Dec 21:30. With UTC days, everything
+between midnight and 03:00 landed on the wrong day, week or month.
+`tests/integration/reports.test.ts` and `history.test.ts` have transactions at 00:30
+Istanbul time that failed before the change.
+
+**How:** the day's start is worked out in SQL:
+`('2026-12-08'::date)::timestamp AT TIME ZONE 'Europe/Istanbul'` is the moment Istanbul's
+clock shows midnight (7 Dec 21:00 UTC). PostgreSQL works it out once per query, so the
+history index is still used (checked with `EXPLAIN`).
+
+**Rejected:**
+
+- **A fixed `+03:00` offset in the code:** it's right today, but Turkey changed its clocks
+  until 2016. The zone name lets PostgreSQL apply the right rule for any date.
+- **The viewer's own time zone, sent with each request:** two people would see different
+  numbers for "the same" day. A bank's daily report should have one answer.
+
+**Trade-off:** one zone for the whole bank. A bank in several countries would store a zone
+per branch or per account.
+
+## 10. Security and operations
+
+**Access:**
+
+- **An API key** in the `X-API-Key` header protects everything under `/api`. It's checked
+  before the request body is even parsed.
+- `/health` and `/docs` are public. `/health` also pings the database, so Docker can mark
+  the container unhealthy.
+- There are no user logins in the brief, so a key keeps the service closed with little
+  complexity. A real bank would use OAuth2 / OIDC, staff roles and an audit log.
+
+**Errors:** services throw typed errors (`NotFoundError`, `BusinessRuleError` ...). One
+middleware turns them into `{ error: { code, message, details } }` with the right status.
+Anything unexpected becomes a `500` without internal details.
+
+**Logs:** pino, JSON, one line per request, with a request id that's also returned to the
+client. That makes one request easy to find.
+
+**Config:** checked with Zod at startup. A missing or invalid value stops the app at once
+with a clear message, instead of failing later.
+
+**Docker:**
+
+- A multi-stage build: the final image has only the compiled API, production dependencies
+  and the built web app.
+- It runs as the `node` user, not root.
+- Migrations run before the server starts.
+- `SIGTERM` closes the server and the database pool cleanly.
+
+**The web app is served by the API** in production. It's the same origin and the same
+port, so no CORS is needed. In development, Vite forwards `/api` to the API, the same way.
+
+## 11. Tests
+
+| Level       | What                                                                                                               | Why this level                                        |
+| ----------- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
+| Unit        | Business rules, schemas, config, error handling, the transaction service with fake repositories                    | Fast. Every rule is checked without a database        |
+| Integration | Every endpoint through HTTP (supertest) against a real PostgreSQL. Constraints and triggers. The concurrency tests | Locks, constraints and SQL can't be tested with mocks |
+| Web         | Forms, filters, the date picker, the pages (Testing Library, mocked API)                                           | What a user sees and does, not the implementation     |
+
+Integration tests use their own `yui_test` database:
+
+- It's rebuilt from the migrations at the start of every run. The setup refuses any
+  database whose name doesn't end in `_test`.
+- Each test creates its own customers and accounts, so tests don't depend on each other.
+  History can't be deleted anyway.
+
+## 12. Web app
+
+- **Stack:** React 19, Vite, TanStack Query and Tailwind CSS.
+  - TanStack Query handles server state: caching, loading and error states, and keeping
+    the previous page visible while the next one loads.
+  - Recharts draws the charts.
+- **Filters, pages, dates and the selected account live in the URL.** A view can be
+  reloaded, shared or opened in a new tab, and Back works.
+- **Every state is designed:**
+  - loading skeletons that are the same size as the content;
+  - empty states that say what to do;
+  - errors with a retry;
+  - form errors next to the field they belong to.
+- **The design direction** was chosen from throwaway prototypes:
+  [docs/ui-design.md](docs/ui-design.md).
+
+## Known limitations
+
+- **Deposits and withdrawals have one side.** A deposit is a `CREDIT` with no matching
+  `DEBIT` inside the system, because the cash comes from outside. A full double-entry book
+  would post the other side to a cash/clearing account (see "With more time").
+- **The date inside a reference number is the UTC date** (`TRX-20261207-…` for a
+  transfer at 00:30 on 8 Dec in Istanbul). The database sets it in a migration, and it's
+  only an identifier, never used to filter. Changing it would need a new migration.
+- **The web app keeps the API key in the browser** (`localStorage`). That's fine for a
+  back-office demo. A real app would use a login with an `httpOnly` session cookie.
+- **The money forms need HTTPS or `localhost`.** `crypto.randomUUID()` (the idempotency
+  key) and the copy button only work in a secure context. Plain HTTP on another host would
+  break them.
+- **Account search** uses `ILIKE '%text%'`, which reads every account. It's fine at this
+  size, and capped at 10 results.
+- **The activity chart** leaves out days with no transactions instead of drawing them as 0.
+
+## With more time
+
+1. **A recovery job** that marks old `PENDING` transactions as `FAILED`.
+2. **A cash/clearing account**, so every movement has two sides and the whole ledger adds
+   up to zero.
+3. **Real authentication:** staff logins, roles (for example, who can make an account
+   passive) and an audit log of who did what.
+4. **An outbox table** written in the same transaction, so other services (notifications,
+   fraud checks) get every money event exactly once.
+5. **Rate limiting** per API key, and stricter limits on the money routes.
+6. **Keyset pagination and a CSV export** for long histories and reports.
+7. **Monthly partitions** for `ledger_entries` and `transactions` when they grow into the
+   hundreds of millions of rows. Old partitions could also be archived.
+8. **A `pg_trgm` index** for the account and customer search.
+9. **Migrations as their own deploy step** in CI, instead of on container start. That
+   matters once there's more than one API instance.
+10. **For one extremely busy account:** a queue per account, or splitting its balance into
+    sub-accounts, so requests don't all wait on one row lock.
