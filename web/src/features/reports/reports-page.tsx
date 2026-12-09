@@ -414,17 +414,37 @@ function SuccessCard({ status }: { status: ReturnType<typeof useStatusReport> })
         </ul>
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-lime-ink/15 pt-4 text-sm md:col-span-2">
-        <h3 className="font-medium">Why transactions failed</h3>
+      {/* Same two columns as above (subgrid): the heading on the left, under the rate;
+          the reasons on the right, under the types. Only gap-y here: a gap-x would
+          replace the card's column gap and push this row out of line. */}
+      <div className="grid gap-y-4 border-t border-lime-ink/15 pt-4 text-sm md:col-span-2 md:grid-cols-subgrid">
+        <div>
+          <h3 className="font-medium">Why transactions failed</h3>
+          <p className="text-lime-ink tabular-nums">
+            {finished === 0 ? 'Nothing finished yet' : `${overall.failed} of ${finished} failed`}
+          </p>
+        </div>
         {failureReasons.length === 0 ? (
-          <p className="text-lime-ink">Nothing failed in this period.</p>
+          <p className="text-lime-ink md:self-center">Nothing failed in this period.</p>
         ) : (
-          <ul className="flex flex-wrap gap-x-6 gap-y-2">
+          // Only the reasons that happened, the most common first (the API sorts them).
+          <ul className="grid gap-x-10 gap-y-4 lg:grid-cols-2">
             {failureReasons.map(({ reason, count }) => (
-              <li key={reason} className="flex items-center gap-2">
-                <AlertIcon className="text-danger" />
-                {REASON_LABELS[reason]}
-                <span className="font-semibold tabular-nums">{count}</span>
+              <li key={reason}>
+                <div className="flex items-center justify-between gap-4">
+                  <span className="flex items-center gap-2">
+                    <AlertIcon className="shrink-0 text-danger" />
+                    {REASON_LABELS[reason]}
+                  </span>
+                  <span className="font-semibold tabular-nums">{count}</span>
+                </div>
+                {/* Its share of all finished transactions, like the "17 of 55" on the left. */}
+                <div aria-hidden="true" className="mt-2 h-1.5 rounded-full bg-white/70">
+                  <div
+                    className="h-full rounded-full bg-danger"
+                    style={{ width: `${(count / finished) * 100}%` }}
+                  />
+                </div>
               </li>
             ))}
           </ul>

@@ -120,7 +120,12 @@ describe('ReportsPage', () => {
     expect(card.getByText('33 of 35 finished transactions')).toBeTruthy();
     expect(card.getByText('Withdrawals')).toBeTruthy();
     expect(card.getByText('90%')).toBeTruthy();
-    expect(card.getByText('Not enough balance')).toBeTruthy();
+    // Only the reasons that happened, each with its count.
+    expect(card.getByText('2 of 35 failed')).toBeTruthy();
+    expect(card.getByText('Not enough balance').closest('li')?.textContent).toBe(
+      'Not enough balance2',
+    );
+    expect(card.queryByText('Different currencies')).toBeNull();
   });
 
   it('charts one currency at a time, with the numbers in a table', async () => {
