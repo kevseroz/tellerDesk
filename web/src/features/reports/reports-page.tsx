@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import {
   usePeriodicReport,
@@ -16,15 +16,14 @@ import {
 import { ErrorState } from '../../components/error-state';
 import { AlertIcon, ArrowDownLeftIcon, ArrowUpRightIcon } from '../../components/icons';
 import { MintRings } from '../../components/mint-rings';
-import { CURRENCY_NAMES, CURRENCY_SYMBOLS, formatMoney } from '../../format';
-import { FilterField } from '../accounts/history-filter-bar';
+import { DateRangeField } from '../../components/ui/date-range-field';
+import { CURRENCY_NAMES, CURRENCY_SYMBOLS, formatDayRange, formatMoney } from '../../format';
 import { ActivityChart } from './activity-chart';
 import {
   paramsFromReportQuery,
   PERIODS,
   presetsFor,
   rangeError,
-  rangeLabel,
   reportQueryFromParams,
   type ReportQuery,
 } from './report-query';
@@ -59,8 +58,8 @@ export function ReportsPage() {
   const periodic = usePeriodicReport(query.period, range, !error);
   const status = useStatusReport(range, !error);
 
-  function update(changes: Partial<ReportQuery>, { replace = false } = {}) {
-    setParams(paramsFromReportQuery({ ...query, ...changes }), { replace });
+  function update(changes: Partial<ReportQuery>) {
+    setParams(paramsFromReportQuery({ ...query, ...changes }));
   }
 
   const today = new Date().toISOString().slice(0, 10); // UTC, like the API
@@ -69,7 +68,9 @@ export function ReportsPage() {
     <div className="flex flex-col gap-6">
       <div>
         <h1 className="text-xl font-semibold tracking-tight">Reports</h1>
-        <p className="mt-0.5 text-sm text-muted">Every account at the bank · {rangeLabel(range)}</p>
+        <p className="mt-0.5 text-sm text-muted">
+          Every account at the bank · {formatDayRange(range)}
+        </p>
       </div>
 
       <div className="flex flex-wrap items-start gap-3">
@@ -84,7 +85,9 @@ export function ReportsPage() {
             </Chip>
           ))}
         </div>
-        <RangeFields range={range} onApply={(typed) => update(typed, { replace: true })} />
+        {/* Shows an error only for a broken range typed into the URL by hand: the calendar
+            itself can't pick a start after the end. */}
+        <DateRangeField label="Dates" value={range} error={error} onChange={update} />
       </div>
 
       {!error && (
@@ -141,58 +144,6 @@ export function ReportsPage() {
         </>
       )}
     </div>
-  );
-}
-
-const APPLY_DELAY_MS = 300;
-
-// The From / To dates. What is typed is a draft, applied 300 ms after typing stops and only
-// when the range is valid (like the account history filters). While a year is being typed,
-// the date input reports 0002-12-09, 0020-12-09…: without the pause, each would be a request.
-function RangeFields({
-  range,
-  onApply,
-}: {
-  range: DateRange;
-  onApply: (range: DateRange) => void;
-}) {
-  const [draft, setDraft] = useState(range);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-
-  // When the URL changes from outside (a preset, the back button), the fields follow it.
-  const urlRange = `${range.from}|${range.to}`;
-  const [shownRange, setShownRange] = useState(urlRange);
-  if (urlRange !== shownRange) {
-    setShownRange(urlRange);
-    setDraft(range);
-  }
-
-  function change(field: keyof DateRange, value: string) {
-    const next = { ...draft, [field]: value };
-    setDraft(next);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      if (!rangeError(next)) onApply(next);
-    }, APPLY_DELAY_MS);
-  }
-
-  return (
-    <>
-      <FilterField
-        label="From"
-        type="date"
-        value={draft.from}
-        error={rangeError(draft)}
-        onChange={(event) => change('from', event.target.value)}
-      />
-      <FilterField
-        label="To"
-        type="date"
-        value={draft.to}
-        onChange={(event) => change('to', event.target.value)}
-      />
-    </>
   );
 }
 

@@ -183,6 +183,23 @@ describe('AccountPanel on the customer page', () => {
     );
   });
 
+  it('filters by the dates picked in the calendar', async () => {
+    const fetchMock = fakeApi();
+    // A November range in the URL: the calendar opens on November, whatever today is.
+    renderPage(`${ACCOUNT_URL}?from=2026-11-01&to=2026-11-30`);
+    await screen.findByText('+₺500.00');
+
+    await userEvent.click(screen.getByRole('button', { name: /^Dates/ }));
+    await userEvent.click(screen.getByRole('button', { name: /, 2 November 2026/ }));
+    await userEvent.click(screen.getByRole('button', { name: /, 6 November 2026/ }));
+
+    await waitFor(() =>
+      expect(historyQueries(fetchMock).at(-1)).toBe(
+        'page=1&from=2026-11-02&to=2026-11-06&sortBy=createdAt&sortOrder=desc',
+      ),
+    );
+  });
+
   it('filters by type and starts again from page 1', async () => {
     const fetchMock = fakeApi();
     renderPage(`${ACCOUNT_URL}?page=2`);

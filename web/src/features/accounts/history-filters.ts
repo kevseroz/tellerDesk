@@ -8,7 +8,7 @@ import type { TransactionType } from '../../api/types';
 
 export const TRANSACTION_TYPES: TransactionType[] = ['DEPOSIT', 'WITHDRAWAL', 'TRANSFER'];
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/; // what <input type="date"> gives: 2026-12-08
+const DAY = /^\d{4}-\d{2}-\d{2}$/; // a calendar day, as the date picker gives it: 2026-12-08
 const AMOUNT = /^\d{1,15}(\.\d{1,2})?$/; // same rule as the API
 
 export const DEFAULT_HISTORY_QUERY: HistoryQuery = {

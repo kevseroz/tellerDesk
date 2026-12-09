@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type ComponentProps } from 'react';
 import type { HistoryQuery } from '../../api/accounts';
 import { AlertIcon } from '../../components/icons';
 import { Button } from '../../components/ui/button';
+import { DateRangeField, type DayRange } from '../../components/ui/date-range-field';
 import { validateFilters, type FilterDraft, type FilterErrors } from './history-filters';
 
 const APPLY_DELAY_MS = 300;
@@ -20,9 +21,10 @@ const draftOf = (query: HistoryQuery): FilterDraft => ({
   maxAmount: query.maxAmount,
 });
 
-// Dates and amounts. What is typed is a "draft": it's applied (sent to the URL and the
-// API) 300 ms after typing pauses, and only when every field is valid. Otherwise the
-// problems are shown under the fields and the list keeps the last valid filters.
+// Dates and amounts. The amounts are typed: what is typed is a "draft", applied (sent to
+// the URL and the API) 300 ms after typing pauses, and only when every field is valid.
+// Otherwise the problems are shown under the fields and the list keeps the last valid
+// filters. Dates are picked in a calendar, so they're applied at once.
 export function HistoryFilterBar({ query, onApply, onClear, canClear }: Props) {
   const [draft, setDraft] = useState<FilterDraft>(() => draftOf(query));
   const [errors, setErrors] = useState<FilterErrors>({});
@@ -43,11 +45,20 @@ export function HistoryFilterBar({ query, onApply, onClear, canClear }: Props) {
     setDraft(next);
     setErrors((old) => ({ ...old, [field]: undefined })); // being fixed: hide its error
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      const found = validateFilters(next);
-      setErrors(found);
-      if (Object.keys(found).length === 0) onApply(next);
-    }, APPLY_DELAY_MS);
+    timer.current = setTimeout(() => apply(next), APPLY_DELAY_MS);
+  }
+
+  function apply(next: FilterDraft) {
+    const found = validateFilters(next);
+    setErrors(found);
+    if (Object.keys(found).length === 0) onApply(next);
+  }
+
+  function pickDates(range: DayRange) {
+    clearTimeout(timer.current); // a pending amount change is applied together with it
+    const next = { ...draft, ...range };
+    setDraft(next);
+    apply(next);
   }
 
   function clear() {
@@ -58,19 +69,11 @@ export function HistoryFilterBar({ query, onApply, onClear, canClear }: Props) {
 
   return (
     <div className="flex flex-wrap items-start gap-3">
-      <FilterField
-        label="From"
-        type="date"
-        value={draft.from}
-        error={errors.from}
-        onChange={(event) => change('from', event.target.value)}
-      />
-      <FilterField
-        label="To"
-        type="date"
-        value={draft.to}
-        error={errors.to}
-        onChange={(event) => change('to', event.target.value)}
+      <DateRangeField
+        label="Dates"
+        value={{ from: draft.from, to: draft.to }}
+        error={errors.from ?? errors.to}
+        onChange={pickDates}
       />
       <FilterField
         label="Min amount"
@@ -101,10 +104,10 @@ export function HistoryFilterBar({ query, onApply, onClear, canClear }: Props) {
 
 type FieldProps = ComponentProps<'input'> & { label: string; error?: string };
 
-// A small labelled filter input, with its error under it (also used by the Reports page). The error is outside the
+// A small labelled filter input, with its error under it. The error is outside the
 // <label>: inside, it would become part of the field's name ("Min amount Use a number…").
 // aria-describedby links it instead, so it's read as a description after the name.
-export function FilterField({ label, error, className = '', ...input }: FieldProps) {
+function FilterField({ label, error, className = '', ...input }: FieldProps) {
   const id = useId();
   const errorId = `${id}-error`;
   return (

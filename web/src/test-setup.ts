@@ -11,8 +11,10 @@ HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
   this.dispatchEvent(new Event('close'));
 };
 
-// jsdom doesn't scroll; the page calls window.scrollTo() after a page change.
+// jsdom doesn't scroll; the page calls window.scrollTo() after a page change, and the date
+// picker scrolls its calendar into view.
 window.scrollTo = () => {};
+Element.prototype.scrollIntoView = () => {};
 
 // After every test: remove what was rendered, the saved API key and any fake fetch.
 afterEach(() => {

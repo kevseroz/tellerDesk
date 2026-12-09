@@ -25,6 +25,14 @@ export function formatDay(day: string): string {
   return dayFormat.format(new Date(`${day}T00:00:00Z`));
 }
 
+// A date filter in words: "1 Dec 2026 – 8 Dec 2026", "Since 1 Dec 2026", "All time".
+export function formatDayRange({ from, to }: { from: string; to: string }): string {
+  if (from && to) return from === to ? formatDay(from) : `${formatDay(from)} – ${formatDay(to)}`;
+  if (from) return `Since ${formatDay(from)}`;
+  if (to) return `Until ${formatDay(to)}`;
+  return 'All time';
+}
+
 const timeFormat = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
 
 // "2026-12-08T06:29:17.052Z" -> "09:29" (in the user's time zone)

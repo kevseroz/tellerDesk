@@ -74,6 +74,15 @@ export function CheckIcon(props: ComponentProps<'svg'>) {
   );
 }
 
+export function CalendarIcon(props: ComponentProps<'svg'>) {
+  return (
+    <Icon {...props}>
+      <rect width="18" height="18" x="3" y="4" rx="2" />
+      <path d="M16 2v4M8 2v4M3 10h18" />
+    </Icon>
+  );
+}
+
 export function CopyIcon(props: ComponentProps<'svg'>) {
   return (
     <Icon {...props}>

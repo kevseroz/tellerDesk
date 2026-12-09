@@ -5,7 +5,6 @@ import {
   periodLabel,
   presetsFor,
   rangeError,
-  rangeLabel,
   reportQueryFromParams,
 } from './report-query';
 
@@ -51,10 +50,7 @@ describe('dates', () => {
     expect(rangeError({ from: '2026-12-09', to: '' })).toBeUndefined();
   });
 
-  it('names ranges and bars for people', () => {
-    expect(rangeLabel({ from: '', to: '' })).toBe('All time');
-    expect(rangeLabel({ from: '2026-12-01', to: '2026-12-08' })).toBe('1 Dec 2026 – 8 Dec 2026');
-    expect(rangeLabel({ from: '2026-12-01', to: '' })).toBe('Since 1 Dec 2026');
+  it('names bars for people', () => {
     expect(periodLabel('2026-12-07', 'day')).toBe('7 Dec');
     expect(periodLabel('2026-12-07', 'week')).toBe('Week of 7 Dec');
     expect(periodLabel('2026-12-01', 'month')).toBe('Dec 2026');

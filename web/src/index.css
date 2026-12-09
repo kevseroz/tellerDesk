@@ -1,5 +1,6 @@
 @import 'tailwindcss';
 @import '@fontsource-variable/geist';
+@import 'react-day-picker/style.css'; /* the date picker; our colours at the end of this file */
 
 /*
  * The design tokens of the "Mint" direction (docs/ui-design.md).
@@ -83,4 +84,94 @@
   select {
     touch-action: manipulation;
   }
+}
+
+/*
+ * The date picker (react-day-picker) in our colours. It is styled through its own CSS
+ * variables and classes; ".yui-calendar" makes these rules win over the library's.
+ */
+.yui-calendar {
+  --rdp-accent-color: var(--color-forest);
+  --rdp-accent-background-color: var(--color-lime-soft);
+  --rdp-day-height: 40px;
+  --rdp-day-width: 40px;
+  --rdp-day_button-height: 40px; /* as tall as the day cell, so the range band */
+  --rdp-day_button-width: 40px; /* below is exactly as tall as the circles */
+  --rdp-selected-border: 2px solid transparent;
+  --rdp-range_start-color: var(--color-lime);
+  --rdp-range_end-color: var(--color-lime);
+  --rdp-today-color: var(--color-green);
+  --rdp-disabled-opacity: 0.3;
+  --rdp-outside-opacity: 0.4;
+  --rdp-nav-height: 2.5rem;
+  --rdp-nav_button-height: 2.25rem;
+  --rdp-nav_button-width: 2.25rem;
+  font-variant-numeric: tabular-nums;
+}
+.yui-calendar .rdp-month_caption {
+  padding-inline-start: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.yui-calendar .rdp-weekday {
+  color: var(--color-muted);
+  font-size: 0.75rem;
+  opacity: 1;
+}
+.yui-calendar .rdp-chevron {
+  fill: var(--color-ink);
+  width: 16px;
+  height: 16px;
+}
+.yui-calendar .rdp-button_previous,
+.yui-calendar .rdp-button_next {
+  border-radius: 9999px;
+}
+/*
+ * The range band: one lime pill from the first to the last day. The library draws square
+ * blocks (their corners showed around the round end days); here every end is round: the
+ * first and last day, and wherever a week row starts or ends, or the month leaves an
+ * empty cell.
+ */
+.yui-calendar .rdp-range_start,
+.yui-calendar .rdp-range_middle,
+.yui-calendar .rdp-range_end {
+  background: var(--color-lime-soft);
+}
+.yui-calendar .rdp-range_start,
+.yui-calendar .rdp-day:first-child.rdp-range_middle,
+.yui-calendar .rdp-hidden + .rdp-range_middle {
+  border-start-start-radius: 9999px;
+  border-end-start-radius: 9999px;
+}
+.yui-calendar .rdp-range_end,
+.yui-calendar .rdp-day:last-child.rdp-range_middle,
+.yui-calendar .rdp-range_middle:has(+ .rdp-hidden) {
+  border-start-end-radius: 9999px;
+  border-end-end-radius: 9999px;
+}
+
+/* Same size when selected: the library makes selected days bigger, which shifts the grid. */
+.yui-calendar .rdp-selected {
+  font-size: inherit;
+  font-weight: 600;
+}
+.yui-calendar .rdp-today:not(.rdp-selected) .rdp-day_button {
+  font-weight: 600;
+}
+.yui-calendar .rdp-day_button {
+  transition: background-color 150ms ease-out;
+}
+@media (hover: hover) {
+  .yui-calendar .rdp-day:not(.rdp-selected):not(.rdp-disabled) .rdp-day_button:hover,
+  .yui-calendar .rdp-button_previous:not(:disabled):hover,
+  .yui-calendar .rdp-button_next:not(:disabled):hover {
+    background-color: var(--color-hover);
+  }
+}
+.yui-calendar .rdp-day_button:focus-visible,
+.yui-calendar .rdp-button_previous:focus-visible,
+.yui-calendar .rdp-button_next:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
 }

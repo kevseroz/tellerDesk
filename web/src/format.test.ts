@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatAccountNumber, formatMoney, initials } from './format';
+import { formatAccountNumber, formatDayRange, formatMoney, initials } from './format';
 
 describe('formatMoney', () => {
   it('shows the currency symbol and two decimals', () => {
@@ -17,6 +17,18 @@ describe('formatMoney', () => {
 describe('formatAccountNumber', () => {
   it('groups the 10 digits as 4-4-2', () => {
     expect(formatAccountNumber('1000000042')).toBe('1000 0000 42');
+  });
+});
+
+describe('formatDayRange', () => {
+  it('names a date filter for people', () => {
+    expect(formatDayRange({ from: '', to: '' })).toBe('All time');
+    expect(formatDayRange({ from: '2026-12-01', to: '2026-12-08' })).toBe(
+      '1 Dec 2026 – 8 Dec 2026',
+    );
+    expect(formatDayRange({ from: '2026-12-08', to: '2026-12-08' })).toBe('8 Dec 2026');
+    expect(formatDayRange({ from: '2026-12-01', to: '' })).toBe('Since 1 Dec 2026');
+    expect(formatDayRange({ from: '', to: '2026-12-08' })).toBe('Until 8 Dec 2026');
   });
 });
 

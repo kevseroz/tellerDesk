@@ -177,14 +177,25 @@ describe('ReportsPage', () => {
     expect(requests()).toEqual([]);
   });
 
-  it('waits for a valid typed range before asking for it', async () => {
-    const { requests } = setup('/reports?to=2026-12-01');
+  it('asks every report for the range picked in the calendar', async () => {
+    // A November range in the URL: the calendar opens on November, whatever today is.
+    const { requests } = setup('/reports?from=2026-11-01&to=2026-11-30');
     await screen.findByRole('region', { name: 'Success rate' });
 
-    await userEvent.type(screen.getByLabelText('From'), '2026-12-09');
+    await userEvent.click(screen.getByRole('button', { name: /^Dates/ }));
+    await userEvent.click(screen.getByRole('button', { name: /, 2 November 2026/ }));
+    await userEvent.click(screen.getByRole('button', { name: /, 6 November 2026/ }));
 
-    expect(await screen.findByText('The start must be on or before the end.')).toBeTruthy();
-    await new Promise((resolve) => setTimeout(resolve, 400)); // longer than the 300 ms pause
-    expect(requests().some((request) => request.includes('from=2026-12-09'))).toBe(false);
+    const range = 'from=2026-11-02&to=2026-11-06';
+    await waitFor(() =>
+      expect(requests()).toEqual(
+        expect.arrayContaining([
+          `summary?${range}`,
+          `periodic?period=day&${range}`,
+          `status?${range}`,
+        ]),
+      ),
+    );
+    expect(screen.getByText('Every account at the bank · 2 Nov 2026 – 6 Nov 2026')).toBeTruthy();
   });
 });

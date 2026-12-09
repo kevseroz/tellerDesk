@@ -1,6 +1,5 @@
 import type { PeriodKind } from '../../api/types';
 import { CURRENCIES } from '../../api/types';
-import { formatDay } from '../../format';
 
 // The Reports page keeps its choices in the URL (?from=2026-12-01&to=2026-12-08&period=week),
 // like the account history: reload, back and share all keep them. Days are UTC, like the API.
@@ -69,13 +68,6 @@ export function presetsFor(today: string): Preset[] {
 }
 
 // "1 Dec 2026 – 8 Dec 2026", "Since 1 Dec 2026", "All time"
-export function rangeLabel({ from, to }: Pick<ReportQuery, 'from' | 'to'>): string {
-  if (from && to) return from === to ? formatDay(from) : `${formatDay(from)} – ${formatDay(to)}`;
-  if (from) return `Since ${formatDay(from)}`;
-  if (to) return `Until ${formatDay(to)}`;
-  return 'All time';
-}
-
 // A bar's name under the chart: "8 Dec", "Week of 7 Dec", "Dec 2026".
 export function periodLabel(day: string, period: PeriodKind): string {
   const date = new Date(`${day}T00:00:00Z`);
