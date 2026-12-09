@@ -12,7 +12,9 @@ info:
     (a float could lose precision). Amounts are grouped by currency and never added
     across currencies.
 
-    **Dates** in filters are days (`2026-12-07`), in UTC. Both `from` and `to` are included.
+    **Dates** in filters are days (`2026-12-07`) in the bank's time zone, Europe/Istanbul:
+    a transaction at 00:30 Istanbul time is on that Istanbul day. Both `from` and `to` are
+    included. Timestamps in responses are UTC (`2026-12-07T21:30:00.000Z`).
 
     **Errors** always have the same shape:
     ```json
@@ -649,12 +651,12 @@ components:
     From:
       name: from
       in: query
-      description: First day, included (UTC).
+      description: First day, included (a day in Istanbul time).
       schema: { type: string, format: date, examples: ['2026-12-01'] }
     To:
       name: to
       in: query
-      description: Last day, included (UTC). Must not be before `from`.
+      description: Last day, included (a day in Istanbul time). Must not be before `from`.
       schema: { type: string, format: date, examples: ['2026-12-31'] }
     IdempotencyKey:
       name: Idempotency-Key
@@ -886,7 +888,7 @@ components:
         period:
           type: string
           format: date
-          description: The first day of the period (a Monday for weeks, the 1st for months).
+          description: The first day of the period, in Istanbul time (a Monday for weeks, the 1st for months).
         currency: { $ref: '#/components/schemas/Currency' }
         transactionCount: { type: integer, description: Every attempt, also FAILED and PENDING. }
         successCount: { type: integer }

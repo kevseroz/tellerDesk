@@ -8,9 +8,11 @@ afterAll(async () => {
   await db.destroy();
 });
 
-// "YYYY-MM-DD" in UTC, `days` from today.
-function utcDay(days = 0): string {
-  return new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+// "YYYY-MM-DD" in Istanbul, the bank's time zone, `days` from today.
+// (The en-CA locale writes dates as YYYY-MM-DD.)
+function istanbulDay(days = 0): string {
+  const moment = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(moment);
 }
 
 let accountId: string;
@@ -114,13 +116,50 @@ describe('GET /api/accounts/:id/transactions', () => {
     it('by date range: "to" includes the whole day', async () => {
       // Everything was created today. from=today&to=today must find all of it,
       // even though "to=today" means "until the END of today".
-      expect((await history({ from: utcDay(), to: utcDay() })).body.pagination.total).toBe(5);
-      expect((await history({ to: utcDay(-1) })).body.pagination.total).toBe(0);
-      expect((await history({ from: utcDay(1) })).body.pagination.total).toBe(0);
+      expect(
+        (await history({ from: istanbulDay(), to: istanbulDay() })).body.pagination.total,
+      ).toBe(5);
+      expect((await history({ to: istanbulDay(-1) })).body.pagination.total).toBe(0);
+      expect((await history({ from: istanbulDay(1) })).body.pagination.total).toBe(0);
+    });
+
+    it('cuts days in Istanbul time: a movement at 00:30 there is on that day', async () => {
+      // Written straight into the database: through the API, a movement is always "now".
+      const account = (await openAccount(api)).id;
+      const at = new Date('2020-03-10T00:30:00+03:00'); // 9 Mar 21:30 in UTC
+      const [transaction] = await db('transactions')
+        .insert({
+          type: 'DEPOSIT',
+          status: 'SUCCESS',
+          amount: '25',
+          currency: 'TRY',
+          target_account_id: account,
+          idempotency_key: randomUUID(),
+          created_at: at,
+          completed_at: at,
+        })
+        .returning('id');
+      await db('ledger_entries').insert({
+        transaction_id: transaction.id,
+        account_id: account,
+        direction: 'CREDIT',
+        amount: '25',
+        balance_after: '25',
+        created_at: at,
+      });
+      await db('accounts').where({ id: account }).update({ balance: '25' }); // = its ledger
+      const historyOf = (query: Record<string, string>) =>
+        api.get(`/api/accounts/${account}/transactions`).query(query);
+
+      const on10th = await historyOf({ from: '2020-03-10', to: '2020-03-10' });
+      const on9th = await historyOf({ from: '2020-03-09', to: '2020-03-09' });
+
+      expect(on10th.body.pagination.total).toBe(1);
+      expect(on9th.body.pagination.total).toBe(0);
     });
 
     it('can combine filters', async () => {
-      const res = await history({ type: 'TRANSFER', minAmount: '20', from: utcDay() });
+      const res = await history({ type: 'TRANSFER', minAmount: '20', from: istanbulDay() });
 
       expect(amountsOf(res)).toEqual(['30.00']);
       expect(res.body.pagination.total).toBe(1);

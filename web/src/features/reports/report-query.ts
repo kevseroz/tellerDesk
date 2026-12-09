@@ -2,7 +2,8 @@ import type { PeriodKind } from '../../api/types';
 import { CURRENCIES } from '../../api/types';
 
 // The Reports page keeps its choices in the URL (?from=2026-12-01&to=2026-12-08&period=week),
-// like the account history: reload, back and share all keep them. Days are UTC, like the API.
+// like the account history: reload, back and share all keep them. Days are calendar days
+// in Istanbul time, like the API.
 
 export type ReportQuery = {
   from: string; // '' = no start
@@ -48,7 +49,8 @@ export function rangeError({ from, to }: Pick<ReportQuery, 'from' | 'to'>): stri
   return from && to && from > to ? 'The start must be on or before the end.' : undefined;
 }
 
-// "2026-12-08" plus n days (n can be negative), in UTC.
+// "2026-12-08" plus n days (n can be negative). Only calendar maths: UTC is used just to
+// keep JavaScript from shifting the day.
 export function addDays(day: string, n: number): string {
   const date = new Date(`${day}T00:00:00Z`);
   date.setUTCDate(date.getUTCDate() + n);
@@ -57,7 +59,7 @@ export function addDays(day: string, n: number): string {
 
 export type Preset = { label: string; from: string; to: string };
 
-// One-click ranges, counted back from today (UTC).
+// One-click ranges, counted back from today (in Istanbul time: see businessToday).
 export function presetsFor(today: string): Preset[] {
   return [
     { label: 'All time', from: '', to: '' },

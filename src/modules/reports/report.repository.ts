@@ -1,5 +1,10 @@
 import type { Knex } from 'knex';
-import { type DateRange, whereInDateRange } from '../../shared/date-range';
+import {
+  BUSINESS_TIME_ZONE,
+  type DateRange,
+  whereBeforeDay,
+  whereInDateRange,
+} from '../../shared/date-range';
 import { formatAmount } from '../../shared/money';
 import type { Currency } from '../accounts/account.schemas';
 import type { TransactionType } from '../transactions/transaction.repository';
@@ -143,11 +148,12 @@ export class ReportRepository {
       .modify((qb) => whereInDateRange(qb, 'created_at', range))
       .select<PeriodDbRow[]>(
         // date_trunc('week', ...) gives the Monday of the week (ISO weeks).
-        // "AT TIME ZONE 'UTC'": cut the days in UTC, whatever the server's time zone is.
-        this.db.raw(
-          `to_char(date_trunc(?, created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS period`,
-          [period],
-        ),
+        // "AT TIME ZONE": the moment as Istanbul's clock showed it, so days, weeks and
+        // months are cut in Istanbul time, whatever the database server's time zone is.
+        this.db.raw(`to_char(date_trunc(?, created_at AT TIME ZONE ?), 'YYYY-MM-DD') AS period`, [
+          period,
+          BUSINESS_TIME_ZONE,
+        ]),
         'currency',
         this.db.raw('COUNT(*) AS transaction_count'),
         this.db.raw(countIf(`status = 'SUCCESS'`, 'success_count')),
@@ -233,15 +239,16 @@ export class ReportRepository {
     }));
   }
 
-  // The account's balance just before `moment`: the balance_after of the last ledger entry
-  // written before it ("0.00" if there is none). Without a moment: the latest balance.
+  // The account's balance just before `day` starts (in the bank's time zone): the
+  // balance_after of the last ledger entry written before it ("0.00" if there is none).
+  // Without a day: the latest balance.
   // Uses the (account_id, created_at DESC, id DESC) index: it reads one index entry.
-  async balanceBefore(accountId: string, moment?: Date): Promise<string> {
+  async balanceBefore(accountId: string, day?: string): Promise<string> {
     const row = await this.db('ledger_entries')
       .where({ account_id: accountId })
       .modify((qb) => {
-        if (moment) {
-          qb.where('created_at', '<', moment);
+        if (day) {
+          whereBeforeDay(qb, 'created_at', day);
         }
       })
       .orderBy([

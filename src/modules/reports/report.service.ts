@@ -1,4 +1,4 @@
-import { startOfDay, startOfNextDay } from '../../shared/date-range';
+import { nextDay } from '../../shared/date-range';
 import { Decimal } from '../../shared/money';
 import type { AccountService } from '../accounts/account.service';
 import type { TransactionType } from '../transactions/transaction.repository';
@@ -56,8 +56,9 @@ export class ReportService {
 
     const [openingBalance, closingBalance, movements] = await Promise.all([
       // Without "from" the report starts at the very beginning, when the balance was 0.
-      query.from ? this.reports.balanceBefore(accountId, startOfDay(query.from)) : '0.00',
-      this.reports.balanceBefore(accountId, query.to ? startOfNextDay(query.to) : undefined),
+      query.from ? this.reports.balanceBefore(accountId, query.from) : '0.00',
+      // Closing balance: before the day after "to" starts, so "to" is a whole day.
+      this.reports.balanceBefore(accountId, query.to ? nextDay(query.to) : undefined),
       this.reports.accountMovements(accountId, query),
     ]);
 

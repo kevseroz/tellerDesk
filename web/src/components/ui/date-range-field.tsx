@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { DayPicker, type Modifiers } from 'react-day-picker';
 import { enGB } from 'react-day-picker/locale';
-import { formatDayRange } from '../../format';
+import { businessToday, formatDayRange } from '../../format';
 import { AlertIcon, CalendarIcon } from '../icons';
 
 // A date filter: "2026-12-01", or '' when that side is open.
@@ -15,9 +15,9 @@ type Props = {
 };
 
 // One button that shows the range; it opens a calendar (react-day-picker) in our colours.
-// Click a day and "Done" for that day alone, or click two days for a range. Days after today can't be picked: nothing has
-// happened there yet. "Today" is the user's own day (after midnight in Istanbul it's
-// already the next day, while UTC is still on the day before).
+// Click a day and "Done" for that day alone, or click two days for a range. Days after
+// today can't be picked: nothing has happened there yet. "Today" is the bank's day, in
+// Istanbul time like the API (after midnight in Istanbul, UTC is still on the day before).
 export function DateRangeField({ label, value, onChange, error }: Props) {
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -26,7 +26,7 @@ export function DateRangeField({ label, value, onChange, error }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const today = new Date();
+  const today = dayToDate(businessToday());
 
   // Closes without changing anything (Escape, or after a range was applied).
   function close({ focusTrigger = true } = {}) {
@@ -194,10 +194,14 @@ function between(a: Date, b: Date): { from: Date; to: Date } {
 
 // The API and the URL use calendar days ("2026-12-08"); the calendar uses Date objects.
 // The conversion is at local midnight, so the same day number shows in every time zone.
-function toDate(day: string): Date | undefined {
-  if (!day) return undefined;
+function dayToDate(day: string): Date {
   const [year, month, date] = day.split('-').map(Number);
   return new Date(year, month - 1, date);
+}
+
+// The same, for a value that can be empty ('' = no day picked).
+function toDate(day: string): Date | undefined {
+  return day ? dayToDate(day) : undefined;
 }
 
 function toDay(date: Date): string {

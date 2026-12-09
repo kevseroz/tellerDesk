@@ -12,6 +12,9 @@ afterAll(async () => {
 // To get exact numbers, this file writes its own transactions straight into the
 // database, dated in January and February 2020, and every report below asks for
 // that range only. (Writing old dates is also the only way to test weeks and months.)
+//
+// Times are written in Istanbul time (+03:00), the bank's time zone, where days are cut.
+// Two of them are at 00:30 in Istanbul, when it's still the day before in UTC.
 const RANGE = { from: '2020-01-01', to: '2020-02-29' };
 
 let a: string; // TRY
@@ -19,7 +22,7 @@ let b: string; // TRY
 let u: string; // USD
 
 type Fixture = {
-  at: string; // UTC time
+  at: string; // a moment with its offset, e.g. '2020-01-06T12:00:00+03:00'
   type: 'DEPOSIT' | 'WITHDRAWAL' | 'TRANSFER';
   status: 'SUCCESS' | 'FAILED' | 'PENDING';
   amount: string;
@@ -68,26 +71,27 @@ beforeAll(async () => {
   // prettier-ignore
   const fixtures: Fixture[] = [
     // Mon 6 Jan 2020
-    { at: '2020-01-06T09:00:00Z', type: 'DEPOSIT', status: 'SUCCESS', amount: '100', currency: 'TRY', target: a,
+    { at: '2020-01-06T12:00:00+03:00', type: 'DEPOSIT', status: 'SUCCESS', amount: '100', currency: 'TRY', target: a,
       entries: [{ account: a, direction: 'CREDIT', balanceAfter: '100' }] },
-    { at: '2020-01-06T10:00:00Z', type: 'DEPOSIT', status: 'SUCCESS', amount: '200', currency: 'USD', target: u,
+    { at: '2020-01-06T13:00:00+03:00', type: 'DEPOSIT', status: 'SUCCESS', amount: '200', currency: 'USD', target: u,
       entries: [{ account: u, direction: 'CREDIT', balanceAfter: '200' }] },
-    // Tue 7 Jan 2020
-    { at: '2020-01-07T09:00:00Z', type: 'WITHDRAWAL', status: 'SUCCESS', amount: '30', currency: 'TRY', source: a,
+    // Tue 7 Jan 2020. The first one at 00:30 in Istanbul = Mon 6 Jan 21:30 in UTC.
+    { at: '2020-01-07T00:30:00+03:00', type: 'WITHDRAWAL', status: 'SUCCESS', amount: '30', currency: 'TRY', source: a,
       entries: [{ account: a, direction: 'DEBIT', balanceAfter: '70' }] },
-    { at: '2020-01-07T10:00:00Z', type: 'TRANSFER', status: 'SUCCESS', amount: '20', currency: 'TRY', source: a, target: b,
+    { at: '2020-01-07T13:00:00+03:00', type: 'TRANSFER', status: 'SUCCESS', amount: '20', currency: 'TRY', source: a, target: b,
       entries: [{ account: a, direction: 'DEBIT', balanceAfter: '50' }, { account: b, direction: 'CREDIT', balanceAfter: '20' }] },
-    { at: '2020-01-07T11:00:00Z', type: 'WITHDRAWAL', status: 'FAILED', amount: '500', currency: 'TRY', source: a,
+    { at: '2020-01-07T14:00:00+03:00', type: 'WITHDRAWAL', status: 'FAILED', amount: '500', currency: 'TRY', source: a,
       failureReason: 'INSUFFICIENT_FUNDS' },
-    // Mon 13 Jan 2020 (the next week)
-    { at: '2020-01-13T09:00:00Z', type: 'DEPOSIT', status: 'SUCCESS', amount: '50', currency: 'TRY', target: b,
+    // Mon 13 Jan 2020 (the next week). The first one at 00:30 in Istanbul = Sun 12 Jan in UTC,
+    // which would still be the week before.
+    { at: '2020-01-13T00:30:00+03:00', type: 'DEPOSIT', status: 'SUCCESS', amount: '50', currency: 'TRY', target: b,
       entries: [{ account: b, direction: 'CREDIT', balanceAfter: '70' }] },
-    { at: '2020-01-13T10:00:00Z', type: 'TRANSFER', status: 'FAILED', amount: '10', currency: 'TRY', source: a, target: u,
+    { at: '2020-01-13T13:00:00+03:00', type: 'TRANSFER', status: 'FAILED', amount: '10', currency: 'TRY', source: a, target: u,
       failureReason: 'CURRENCY_MISMATCH' },
     // Mon 3 Feb 2020 (the next month)
-    { at: '2020-02-03T09:00:00Z', type: 'WITHDRAWAL', status: 'SUCCESS', amount: '40', currency: 'USD', source: u,
+    { at: '2020-02-03T12:00:00+03:00', type: 'WITHDRAWAL', status: 'SUCCESS', amount: '40', currency: 'USD', source: u,
       entries: [{ account: u, direction: 'DEBIT', balanceAfter: '160' }] },
-    { at: '2020-02-03T10:00:00Z', type: 'DEPOSIT', status: 'PENDING', amount: '5', currency: 'TRY', target: a },
+    { at: '2020-02-03T13:00:00+03:00', type: 'DEPOSIT', status: 'PENDING', amount: '5', currency: 'TRY', target: a },
   ];
   for (const fixture of fixtures) {
     await insert(fixture);
@@ -140,6 +144,22 @@ describe('GET /api/reports/summary', () => {
     expect(res.body.data).toEqual([
       expect.objectContaining({ currency: 'TRY', totalOut: '30.00' }),
     ]);
+  });
+});
+
+describe('days are Istanbul days', () => {
+  // The 30.00 withdrawal happened at 00:30 on 7 Jan in Istanbul: 6 Jan 21:30 in UTC.
+  // A bank clerk in Istanbul did it on the 7th, so that's the day it belongs to.
+  it('a transaction at 00:30 Istanbul time is counted on that Istanbul day', async () => {
+    const on7th = await report('summary', { from: '2020-01-07', to: '2020-01-07' });
+    const on6th = await report('summary', { from: '2020-01-06', to: '2020-01-06' });
+
+    expect(on7th.body.data).toEqual([
+      expect.objectContaining({ currency: 'TRY', withdrawalCount: 1, totalOut: '30.00' }),
+    ]);
+    expect(on6th.body.data).toContainEqual(
+      expect.objectContaining({ currency: 'TRY', withdrawalCount: 0, totalOut: '0.00' }),
+    );
   });
 });
 

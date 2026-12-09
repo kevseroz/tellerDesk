@@ -23,7 +23,14 @@ import { Pagination } from '../../components/pagination';
 import { StatusBadge } from '../../components/status-badge';
 import { showToast } from '../../components/toaster';
 import { Button } from '../../components/ui/button';
-import { CURRENCY_NAMES, formatAccountNumber, formatDate, formatMoney } from '../../format';
+import {
+  BUSINESS_TIME_ZONE,
+  businessToday,
+  CURRENCY_NAMES,
+  formatAccountNumber,
+  formatDate,
+  formatMoney,
+} from '../../format';
 import { HistoryFilterBar } from './history-filter-bar';
 import {
   DEFAULT_HISTORY_QUERY,
@@ -61,11 +68,14 @@ export function AccountPanel({ account }: { account: Account }) {
   );
 }
 
-// The days of the current month so far, in UTC like the API ("2026-12-01" .. today).
+// The days of the current month so far, in Istanbul time like the API ("2026-12-01" .. today).
 function thisMonth() {
   const now = new Date();
-  const today = now.toISOString().slice(0, 10);
-  const name = new Intl.DateTimeFormat('en-GB', { month: 'long', timeZone: 'UTC' }).format(now);
+  const today = businessToday(now);
+  const name = new Intl.DateTimeFormat('en-GB', {
+    month: 'long',
+    timeZone: BUSINESS_TIME_ZONE,
+  }).format(now);
   return { from: `${today.slice(0, 8)}01`, to: today, name };
 }
 

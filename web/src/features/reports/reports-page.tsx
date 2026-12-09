@@ -6,7 +6,7 @@ import {
   type DateRange,
 } from '../../api/reports';
 import { DateRangeField } from '../../components/ui/date-range-field';
-import { formatDayRange } from '../../format';
+import { businessToday, formatDayRange } from '../../format';
 import { ActivityCard } from './activity-card';
 import { Chip } from './chip';
 import { CurrencyTotals } from './currency-totals';
@@ -35,7 +35,7 @@ export function ReportsPage() {
     setParams(paramsFromReportQuery({ ...query, ...changes }));
   }
 
-  const today = new Date().toISOString().slice(0, 10); // UTC, like the API
+  const today = businessToday(); // in Istanbul time, like the API
 
   return (
     <div className="flex flex-col gap-6">

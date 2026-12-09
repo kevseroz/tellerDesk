@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { formatAccountNumber, formatDayRange, formatMoney, initials, plural } from './format';
+import {
+  businessToday,
+  formatAccountNumber,
+  formatDayRange,
+  formatMoney,
+  initials,
+  plural,
+} from './format';
 
 describe('formatMoney', () => {
   it('shows the currency symbol and two decimals', () => {
@@ -48,5 +55,13 @@ describe('plural', () => {
     expect(plural(1, 'deposit')).toBe('1 deposit');
     expect(plural(0, 'deposit')).toBe('0 deposits');
     expect(plural(3, 'deposit')).toBe('3 deposits');
+  });
+});
+
+describe('businessToday', () => {
+  it("is today in Istanbul, which starts 3 hours before UTC's", () => {
+    // 21:30 UTC on 8 Dec = 00:30 on 9 Dec in Istanbul.
+    expect(businessToday(new Date('2026-12-08T21:30:00Z'))).toBe('2026-12-09');
+    expect(businessToday(new Date('2026-12-08T20:59:00Z'))).toBe('2026-12-08');
   });
 });

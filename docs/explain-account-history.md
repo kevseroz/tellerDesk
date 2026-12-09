@@ -125,6 +125,13 @@ ORDER BY l.created_at DESC, l.id DESC LIMIT 20;
 
 Count for the same filters: Bitmap Index Scan on the same index, **0.71 ms**.
 
+> **Update, 9 Dec 2026:** days are now cut in Istanbul time, not UTC
+> (`BUSINESS_TIME_ZONE` in `src/shared/date-range.ts`). The bounds became
+> `created_at >= ('2026-06-01'::date)::timestamp AT TIME ZONE 'Europe/Istanbul'`, which
+> is 31 May 21:00 UTC. PostgreSQL works the bound out once, before it reads the index, so
+> the plan keeps the same shape. Checked with `EXPLAIN`: both bounds are still in the
+> `Index Cond` of `ledger_entries_account_history_idx`.
+
 ## How to run it again
 
 The integration tests reset `yui_test` (rollback + migrate) on every run, so it is safe
