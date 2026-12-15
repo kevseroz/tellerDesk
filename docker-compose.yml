@@ -33,9 +33,14 @@ services:
       PORT: 3000
       # "db" is the name of the database service: containers find each other by name.
       DATABASE_URL: postgres://tellerdesk:tellerdesk@db:5432/tellerdesk
-      # For trying the project locally. A real deployment sets its own secret key.
-      API_KEY: ${API_KEY:-dev-api-key-change-me}
+      # Plain http://localhost here, and Safari drops Secure cookies on it.
+      # A real deployment is behind HTTPS and keeps the default (true).
+      COOKIE_SECURE: 'false'
       LOG_LEVEL: info
+    # The image's own start command (Dockerfile) plus the demo staff users, so there is
+    # someone to log in as. Only for trying the project locally: their passwords are public.
+    command: >-
+      sh -c "node dist/db/migrate.js latest && node dist/db/seed.js && exec node dist/server.js"
     ports:
       # Outside port can be changed: API_PORT=3001 docker compose up
       - '${API_PORT:-3000}:3000'

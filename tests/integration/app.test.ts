@@ -5,6 +5,8 @@ import { createApp } from '../../src/app';
 import { config } from '../../src/config';
 import { createDb } from '../../src/db/knex';
 import { createLogger } from '../../src/shared/logger';
+import { sessionCookie, uniqueEmail } from './helpers';
+import { TEST_SESSION_TOKEN } from './test-staff';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -13,7 +15,11 @@ let app: ReturnType<typeof createApp>;
 
 beforeAll(() => {
   db = createDb(config.databaseUrl);
-  app = createApp({ apiKey: config.apiKey, logger: createLogger(config.logLevel), db });
+  app = createApp({
+    cookieSecure: config.cookieSecure,
+    logger: createLogger(config.logLevel),
+    db,
+  });
 });
 
 afterAll(async () => {
@@ -31,7 +37,7 @@ describe('GET /health', () => {
   it('returns 503 when the database is not reachable', async () => {
     const brokenDb = createDb('postgres://tellerdesk:tellerdesk@localhost:1/nothing');
     const brokenApp = createApp({
-      apiKey: config.apiKey,
+      cookieSecure: config.cookieSecure,
       logger: createLogger('silent'),
       db: brokenDb,
     });
@@ -64,36 +70,104 @@ describe('request id', () => {
   });
 });
 
-describe('API key', () => {
-  it('rejects /api requests without a key', async () => {
+describe('login required', () => {
+  it('rejects /api requests without a session', async () => {
     const res = await request(app).get('/api/customers');
 
     expect(res.status).toBe(401);
     expect(res.body).toEqual({
-      error: { code: 'UNAUTHORIZED', message: 'Missing or invalid API key' },
+      error: {
+        code: 'UNAUTHORIZED',
+        message: 'You are not logged in, or your session has ended',
+      },
     });
   });
 
-  it('rejects a wrong key', async () => {
-    const res = await request(app).get('/api/customers').set('X-API-Key', 'wrong-key-0123456789');
+  it('rejects a session token that does not exist', async () => {
+    const res = await request(app)
+      .get('/api/customers')
+      .set('Cookie', sessionCookie('made-up-token-0123456789'));
 
     expect(res.status).toBe(401);
   });
 
-  it('lets a correct key through (to the normal 404 for an unknown route)', async () => {
-    const res = await request(app).get('/api/does-not-exist').set('X-API-Key', config.apiKey);
+  it('lets a valid session through (to the normal 404 for an unknown route)', async () => {
+    const res = await request(app)
+      .get('/api/does-not-exist')
+      .set('Cookie', sessionCookie(TEST_SESSION_TOKEN));
 
     expect(res.status).toBe(404);
     expect(res.body.error.code).toBe('NOT_FOUND');
   });
 
-  it('checks the key before reading the body', async () => {
+  it('checks the session before reading the body', async () => {
     const res = await request(app)
       .post('/api/customers')
       .set('Content-Type', 'application/json')
       .send('{ broken json');
 
-    // 401, not 400: an unknown client never gets as far as body parsing.
+    // 401, not 400: a stranger never gets as far as body parsing.
     expect(res.status).toBe(401);
+  });
+});
+
+// CSRF: a page on another site must not be able to make a logged-in browser change data.
+describe('requests from other sites', () => {
+  const loggedIn = () =>
+    request(app).post('/api/customers').set('Cookie', sessionCookie(TEST_SESSION_TOKEN));
+  const newCustomer = () => ({ fullName: 'Csrf Test', email: uniqueEmail() });
+
+  it('refuses a change when the browser says another site started it', async () => {
+    const res = await loggedIn().set('Sec-Fetch-Site', 'cross-site').send(newCustomer());
+
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('CROSS_ORIGIN_REQUEST');
+  });
+
+  it('refuses a change from a sibling subdomain too (same site, but not same origin)', async () => {
+    const res = await loggedIn().set('Sec-Fetch-Site', 'same-site').send(newCustomer());
+
+    expect(res.status).toBe(403);
+  });
+
+  it('refuses a change whose Origin is another host (older browsers)', async () => {
+    const res = await loggedIn().set('Origin', 'https://evil.example').send(newCustomer());
+
+    expect(res.status).toBe(403);
+  });
+
+  it('refuses even a login from another site', async () => {
+    const res = await request(app)
+      .post('/api/auth/login')
+      .set('Sec-Fetch-Site', 'cross-site')
+      .send({ email: 'x@test.com', password: 'x' });
+
+    expect(res.status).toBe(403);
+  });
+
+  it('accepts a change from our own pages', async () => {
+    const res = await loggedIn().set('Sec-Fetch-Site', 'same-origin').send(newCustomer());
+
+    expect(res.status).toBe(201);
+  });
+
+  it('accepts a change whose Origin is this host (older browsers)', async () => {
+    const res = await loggedIn()
+      .set('Host', 'bank.test')
+      .set('Origin', 'http://bank.test')
+      .send(newCustomer());
+
+    expect(res.status).toBe(201);
+  });
+
+  it('never refuses a GET: reading changes nothing', async () => {
+    const res = await request(app)
+      .get('/api/customers')
+      .set('Cookie', sessionCookie(TEST_SESSION_TOKEN))
+      .set('Sec-Fetch-Site', 'cross-site');
+
+    // In a real browser SameSite=Lax keeps the cookie off such a request, and without
+    // CORS the other site can't read the answer anyway.
+    expect(res.status).toBe(200);
   });
 });

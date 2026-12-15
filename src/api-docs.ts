@@ -11,7 +11,7 @@ import { parse } from 'yaml';
 // the project root, so the same path works for both.
 export const OPENAPI_PATH = path.join(__dirname, '..', 'docs', 'openapi.yaml');
 
-// Public, no API key: GET /docs (Swagger UI) and GET /openapi.json (the raw spec).
+// Public, no login: GET /docs (Swagger UI) and GET /openapi.json (the raw spec).
 export function apiDocs(): Router {
   // Read once at start-up. If the file is missing or broken, the app does not start.
   const spec = parse(readFileSync(OPENAPI_PATH, 'utf8'));
@@ -20,12 +20,9 @@ export function apiDocs(): Router {
   router.get('/openapi.json', (_req, res) => {
     res.json(spec);
   });
-  // persistAuthorization: the API key typed into "Authorize" survives a page reload.
-  router.use(
-    '/docs',
-    swaggerUi.serve,
-    swaggerUi.setup(spec, { swaggerOptions: { persistAuthorization: true } }),
-  );
+  // No "Authorize" setup needed: Swagger UI runs on the same site, so after a login
+  // (with Try it out on POST /api/auth/login) the browser sends the session cookie itself.
+  router.use('/docs', swaggerUi.serve, swaggerUi.setup(spec));
 
   return router;
 }

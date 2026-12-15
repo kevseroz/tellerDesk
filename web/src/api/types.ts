@@ -1,5 +1,13 @@
 // The shapes the API sends back (docs/openapi.yaml). Dates arrive as ISO strings.
 
+// The logged-in bank employee (GET /api/auth/me).
+export type StaffUser = {
+  id: string;
+  email: string;
+  fullName: string;
+  role: 'TELLER' | 'ADMIN';
+};
+
 export type Customer = {
   id: string;
   fullName: string;

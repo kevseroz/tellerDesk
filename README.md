@@ -59,42 +59,52 @@ If port 5432 or 3000 is already in use, start with
 | API docs (Swagger UI) | http://localhost:3000/docs   |
 | Health check          | http://localhost:3000/health |
 
-The API key is `dev-api-key-change-me`. The web app asks for it once. API requests send it
-in the `X-API-Key` header.
+Log in with one of the demo staff users:
 
-Migrations run automatically when the API container starts. To use different values,
-set them when starting: `API_KEY=... API_PORT=3001 docker compose up --build`.
+| Role   | Email                    | Password           |
+| ------ | ------------------------ | ------------------ |
+| Teller | `teller@tellerdesk.test` | `teller-demo-pass` |
+| Admin  | `admin@tellerdesk.test`  | `admin-demo-pass`  |
+
+When the API container starts, it runs the migrations and creates these two users
+(`src/db/seed.ts`; an existing user is never changed).
 
 ## Try the API
 
-Every route is under `/api` and needs the key. Amounts are **strings** with at most
-2 decimals (`"100.50"`), so no precision is lost on the way. Each money request needs
-its own `Idempotency-Key`: any unique string, for example a UUID.
+Every route is under `/api` and needs a login. The login answer sets a session cookie,
+which `curl` keeps in a file with `-c` and sends back with `-b`, as a browser would.
+Amounts are **strings** with at most 2 decimals (`"100.50"`), so no precision is lost on
+the way. Each money request needs its own `Idempotency-Key`: any unique string, for
+example a UUID.
 
 ```sh
-KEY='X-API-Key: dev-api-key-change-me'
 API=http://localhost:3000/api
+JAR=$(mktemp)   # the cookie file
+
+# 0. Log in
+curl -s -c $JAR -X POST $API/auth/login -H 'Content-Type: application/json' \
+  -d '{"email": "teller@tellerdesk.test", "password": "teller-demo-pass"}'
 
 # 1. A customer, then an account for them (use the "id" from each answer)
-curl -s -X POST $API/customers -H "$KEY" -H 'Content-Type: application/json' \
+curl -s -X POST $API/customers -b $JAR -H 'Content-Type: application/json' \
   -d '{"fullName": "Ada Yılmaz", "email": "ada@example.com"}'
-curl -s -X POST $API/customers/<customerId>/accounts -H "$KEY" -H 'Content-Type: application/json' \
+curl -s -X POST $API/customers/<customerId>/accounts -b $JAR -H 'Content-Type: application/json' \
   -d '{"currency": "TRY"}'
 
 # 2. Put money in
-curl -s -X POST $API/transactions/deposit -H "$KEY" -H 'Content-Type: application/json' \
+curl -s -X POST $API/transactions/deposit -b $JAR -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
   -d '{"accountId": "<accountId>", "amount": "500.00"}'
 
 # 3. Send some of it to another TRY account
-curl -s -X POST $API/transactions/transfer -H "$KEY" -H 'Content-Type: application/json' \
+curl -s -X POST $API/transactions/transfer -b $JAR -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
   -d '{"sourceAccountId": "<accountId>", "targetAccountId": "<otherAccountId>", "amount": "120.25", "description": "Rent"}'
 
 # 4. History of the account, and two reports
-curl -s "$API/accounts/<accountId>/transactions?type=TRANSFER&from=2026-12-01&sortBy=amount&sortOrder=desc" -H "$KEY"
-curl -s "$API/reports/periodic?period=week" -H "$KEY"
-curl -s "$API/reports/status" -H "$KEY"
+curl -s "$API/accounts/<accountId>/transactions?type=TRANSFER&from=2026-12-01&sortBy=amount&sortOrder=desc" -b $JAR
+curl -s "$API/reports/periodic?period=week" -b $JAR
+curl -s "$API/reports/status" -b $JAR
 ```
 
 If you send the same request again with the same key, you get the first answer back,
@@ -105,6 +115,7 @@ different body is refused.
 
 |                                                                        |                                                                                                   |
 | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `POST /api/auth/login` · `/logout`, `GET /api/auth/me`                 | Log in (sets the session cookie), log out, the logged-in user                                     |
 | `POST/GET /api/customers`, `GET/PATCH /api/customers/:id`              | Create, list (paged, search by name or email), read and edit customers                            |
 | `POST/GET /api/customers/:id/accounts`                                 | Open an account, list a customer's accounts                                                       |
 | `GET /api/accounts/:id`, `GET /api/accounts/by-number/:number`         | One account, with its balance                                                                     |
@@ -135,10 +146,12 @@ Every error has the same shape:
 | Status | When                                                                                                                        |
 | ------ | --------------------------------------------------------------------------------------------------------------------------- |
 | `400`  | The request is invalid (missing field, an amount like `10.123`, a bad date)                                                 |
-| `401`  | No API key, or a wrong one                                                                                                  |
+| `401`  | Not logged in, or the session has ended. At login: a wrong email or password, or a deactivated user                         |
+| `403`  | A change (`POST`, `PATCH`) sent from another website                                                                        |
 | `404`  | The customer, account or transaction doesn't exist                                                                          |
 | `409`  | It clashes with existing data: an email that's already used, or a request with this key is still running                    |
 | `422`  | A business rule says no: not enough balance, passive account, different currencies, or a key reused for a different request |
+| `429`  | Too many failed logins from this address (10 in 15 minutes)                                                                 |
 
 A transfer refused by a business rule is still saved, as `FAILED` with its reason.
 That way it shows up in the reports.
@@ -152,6 +165,7 @@ npm ci
 cp .env.example .env
 npm run db:up          # PostgreSQL only, in Docker
 npm run db:migrate
+npm run db:seed        # the demo staff users (see "Run it")
 npm run dev            # API on http://localhost:3000
 ```
 
@@ -200,8 +214,8 @@ src/
   config/                environment variables, checked with Zod at startup
   db/                    Knex, migrations (schema, constraints, indexes, triggers)
   modules/               one folder per feature: routes → controller → service → repository
-    customers/ accounts/ transactions/ history/ reports/
-  shared/                errors, middlewares (request id + logs, API key, errors), money, dates, pages
+    auth/ customers/ accounts/ transactions/ history/ reports/
+  shared/                errors, middlewares (request id + logs, CSRF check, errors), money, dates, pages
   web-app.ts             serves the built web app in production
 tests/unit, tests/integration
 web/                     the back-office web app (React)

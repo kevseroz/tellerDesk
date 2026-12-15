@@ -5,8 +5,13 @@ info:
   description: |
     Customers, accounts, deposits, withdrawals and transfers, account history and reports.
 
-    **Authentication:** every `/api` request needs the `X-API-Key` header
-    (click **Authorize** above). `/health` is public.
+    **Authentication:** staff log in with `POST /api/auth/login`. The answer sets an
+    `httpOnly` session cookie, which the browser then sends with every `/api` request
+    (here too: log in with **Try it out** on the login route, and the other routes work).
+    A session lasts 8 hours or until logout. `/health` and the login itself are public.
+
+    Requests that change data (`POST`, `PATCH`) are refused with 403 when the browser says
+    another website sent them (CSRF protection).
 
     **Money** is always a string with 2 decimals, e.g. `"100.50"`, never a JSON number
     (a float could lose precision). Amounts are grouped by currency and never added
@@ -23,10 +28,12 @@ info:
     | Status | When |
     |---|---|
     | 400 `VALIDATION_ERROR` | The request is wrong (missing field, bad format). `details` lists each problem. |
-    | 401 `UNAUTHORIZED` | Missing or wrong API key. |
+    | 401 `UNAUTHORIZED` | Not logged in, or the session has ended. |
+    | 403 `CROSS_ORIGIN_REQUEST` | A change sent from another website. |
     | 404 `NOT_FOUND` | The customer, account, transaction or route does not exist. |
     | 409 | Clashes with existing data, e.g. `EMAIL_ALREADY_EXISTS`. |
     | 422 | The request is valid, but a business rule says no, e.g. `INSUFFICIENT_FUNDS`. |
+    | 429 `TOO_MANY_REQUESTS` | Too many failed logins from this address. |
     | 500 `INTERNAL_ERROR` | A bug on our side. No internal details are sent. |
 
     Every response has an `X-Request-Id` header (sent back if the client gave a valid one),
@@ -37,9 +44,10 @@ servers:
     description: This server
 
 security:
-  - ApiKey: []
+  - SessionCookie: []
 
 tags:
+  - name: Auth
   - name: Customers
   - name: Accounts
   - name: Transactions
@@ -75,6 +83,77 @@ paths:
                 properties:
                   status: { type: string, const: error }
                   database: { type: string, const: down }
+
+  # ---------------------------------------------------------------- Auth
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in
+      description: |
+        Sets the session cookie. Wrong email and wrong password get the same answer.
+        At most 10 failed logins per IP address in 15 minutes; then 429, even with the
+        right password.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Logged in. The `Set-Cookie` header holds the session.
+          headers:
+            Set-Cookie:
+              description: '`tellerdesk_session=...; Path=/api; HttpOnly; Secure; SameSite=Lax`'
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StaffUser' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401':
+          description: |
+            `INVALID_CREDENTIALS` (wrong email or password), or `USER_INACTIVE`
+            (the right password for a deactivated user).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                error: { code: INVALID_CREDENTIALS, message: Email or password is wrong }
+        '429':
+          description: Too many failed logins from this address. See `Retry-After`.
+          headers:
+            Retry-After:
+              description: Seconds until logins are accepted again.
+              schema: { type: integer }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                error:
+                  code: TOO_MANY_REQUESTS
+                  message: Too many failed logins. Try again in 15 minutes.
+
+  /api/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Log out
+      description: Ends the session on the server and clears the cookie. Works without a session too.
+      security: []
+      responses:
+        '204':
+          description: Logged out.
+
+  /api/auth/me:
+    get:
+      tags: [Auth]
+      summary: The logged-in user
+      responses:
+        '200':
+          description: The user of this session.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StaffUser' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
 
   # ---------------------------------------------------------------- Customers
   /api/customers:
@@ -619,10 +698,10 @@ paths:
 
 components:
   securitySchemes:
-    ApiKey:
+    SessionCookie:
       type: apiKey
-      in: header
-      name: X-API-Key
+      in: cookie
+      name: tellerdesk_session
 
   headers:
     Location:
@@ -668,6 +747,25 @@ components:
       schema: { type: string, minLength: 1, maxLength: 100 }
 
   schemas:
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, maxLength: 254, examples: [teller@tellerdesk.test] }
+        password: { type: string, minLength: 1, maxLength: 200, examples: [teller-demo-pass] }
+
+    StaffUser:
+      type: object
+      required: [id, email, fullName, role]
+      # No other fields: if a password hash ever slipped into the answer,
+      # the contract test (tests/integration/docs.test.ts) would fail.
+      additionalProperties: false
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        fullName: { type: string }
+        role: { type: string, enum: [TELLER, ADMIN] }
+
     Money:
       type: string
       description: An amount with exactly 2 decimals.
@@ -932,12 +1030,14 @@ components:
                 - path: amount
                   message: Amount must be a string like "100.50" (max 2 decimals)
     Unauthorized:
-      description: Missing or wrong API key.
+      description: Not logged in, or the session has ended.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
           example:
-            error: { code: UNAUTHORIZED, message: Missing or invalid API key }
+            error:
+              code: UNAUTHORIZED
+              message: You are not logged in, or your session has ended
     NotFound:
       description: Not found.
       content:

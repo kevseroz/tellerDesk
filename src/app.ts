@@ -4,17 +4,19 @@ import type { Logger } from 'pino';
 import { apiDocs } from './api-docs';
 import { createContainer } from './container';
 import { accountRoutes } from './modules/accounts/account.routes';
+import { authRoutes } from './modules/auth/auth.routes';
+import { loginRateLimit } from './modules/auth/login-rate-limit';
 import { customerRoutes } from './modules/customers/customer.routes';
 import { historyRoutes } from './modules/history/history.routes';
 import { reportRoutes } from './modules/reports/report.routes';
 import { transactionRoutes } from './modules/transactions/transaction.routes';
-import { apiKeyAuth } from './shared/middlewares/api-key-auth';
 import { errorHandler, notFoundHandler } from './shared/middlewares/error-handler';
 import { requestLogger } from './shared/middlewares/request-logger';
+import { sameOriginOnly } from './shared/middlewares/same-origin-only';
 import { webApp } from './web-app';
 
 export type AppDeps = {
-  apiKey: string;
+  cookieSecure: boolean; // send the session cookie over HTTPS only
   logger: Logger;
   db: Knex;
   webDir?: string; // the built UI; without it the app is the API only
@@ -22,14 +24,14 @@ export type AppDeps = {
 
 // Builds the app but does NOT start listening on a port.
 // server.ts starts it; the tests pass it to supertest without opening a port.
-export function createApp({ apiKey, logger, db, webDir }: AppDeps): Express {
+export function createApp({ cookieSecure, logger, db, webDir }: AppDeps): Express {
   const app = express();
   app.disable('x-powered-by'); // don't advertise which framework we use
 
   // 1. Request id + one log line per request. First, so every request is logged.
   app.use(requestLogger(logger));
 
-  // 2. Public health check, no API key: Docker and load balancers call it.
+  // 2. Public health check, no login: Docker and load balancers call it.
   app.get('/health', async (req, res) => {
     try {
       await db.raw('SELECT 1');
@@ -43,22 +45,31 @@ export function createApp({ apiKey, logger, db, webDir }: AppDeps): Express {
   // 3. Public API documentation: GET /docs and GET /openapi.json.
   app.use(apiDocs());
 
-  // 4. Everything under /api needs the API key. The key is checked BEFORE the
-  //    body is parsed, so we spend no work on requests from unknown clients.
+  // 4. The API.
   const {
+    requireLogin,
+    authController,
     customerController,
     accountController,
     transactionController,
     historyController,
     reportController,
-  } = createContainer(db);
+  } = createContainer(db, { cookieSecure });
   const api = express.Router();
   api.use(customerRoutes(customerController));
   api.use(accountRoutes(accountController));
   api.use(transactionRoutes(transactionController));
   api.use(historyRoutes(historyController));
   api.use(reportRoutes(reportController));
-  app.use('/api', apiKeyAuth(apiKey), express.json(), api);
+
+  //    a. Requests that change data must come from our own pages (CSRF protection).
+  app.use('/api', sameOriginOnly);
+  //    b. Log in, log out (public) and "who am I" (needs a session).
+  //       A new rate limiter per app, so each test app starts with clean counts.
+  app.use('/api', authRoutes(authController, requireLogin, loginRateLimit()));
+  //    c. Everything else needs a logged-in user. The session is checked BEFORE the body
+  //       is parsed, so we spend no work on requests from strangers.
+  app.use('/api', requireLogin, express.json(), api);
 
   // 5. The web UI, after the API so it can never answer an API route.
   if (webDir) {

@@ -1,18 +1,52 @@
 import { randomUUID } from 'node:crypto';
+import type { Knex } from 'knex';
 import request from 'supertest';
 import { createApp } from '../../src/app';
 import { config } from '../../src/config';
 import { createDb } from '../../src/db/knex';
+import type { StaffRole } from '../../src/modules/auth/auth.repository';
+import { hashPassword } from '../../src/modules/auth/password';
+import { SESSION_COOKIE } from '../../src/modules/auth/session-cookie';
 import { createLogger } from '../../src/shared/logger';
+import { TEST_SESSION_TOKEN } from './test-staff';
 
 // The real app, connected to the test database.
-// `api` sends the API key with every request.
+// `api` sends the test teller's session cookie with every request (see test-staff.ts).
 export function createTestApp() {
   const db = createDb(config.databaseUrl);
-  const app = createApp({ apiKey: config.apiKey, logger: createLogger(config.logLevel), db });
-  const api = request.agent(app).set('X-API-Key', config.apiKey);
+  const app = createApp({
+    cookieSecure: config.cookieSecure,
+    logger: createLogger(config.logLevel),
+    db,
+  });
+  const api = request.agent(app).set('Cookie', sessionCookie(TEST_SESSION_TOKEN));
 
   return { app, db, api };
+}
+
+// The Cookie header a browser would send with this session token.
+export function sessionCookie(token: string): string {
+  return `${SESSION_COOKIE}=${token}`;
+}
+
+// A new staff user with a unique email. Returns what is needed to log in as them.
+export async function createStaffUser(
+  db: Knex,
+  { role = 'TELLER', isActive = true }: { role?: StaffRole; isActive?: boolean } = {},
+) {
+  const email = uniqueEmail();
+  const password = 'a-test-password-123';
+  const [user] = await db('staff_users')
+    .insert({
+      email,
+      full_name: `Test ${role.toLowerCase()}`,
+      role,
+      is_active: isActive,
+      password_hash: await hashPassword(password),
+    })
+    .returning('id');
+
+  return { id: user.id as string, email, password };
 }
 
 type Api = ReturnType<typeof createTestApp>['api'];

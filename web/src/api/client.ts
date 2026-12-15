@@ -1,5 +1,3 @@
-import { forgetApiKey, getApiKey } from './api-key';
-
 // Every failed request becomes an ApiError, whatever went wrong.
 // The API always answers errors as { error: { code, message, details? } }
 // (src/shared/middlewares/error-handler.ts), so the code and message come straight from it.
@@ -24,21 +22,19 @@ type RequestOptions = {
   query?: Record<string, QueryValue>;
   body?: unknown;
   headers?: Record<string, string>;
-  // Only the API key screen passes a key, to test it before saving it.
-  apiKey?: string;
 };
 
 // The one function that talks to the API. The rest of the app never calls fetch itself.
+// No login data is added here: the browser sends the session cookie by itself (it's
+// httpOnly, so this code couldn't even read it). A 401 is handled in query-client.ts.
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', query, body, headers } = options;
-  const apiKey = options.apiKey ?? getApiKey();
 
   let response: Response;
   try {
     response = await fetch(`/api${path}${toQueryString(query)}`, {
       method,
       headers: {
-        ...(apiKey && { 'X-API-Key': apiKey }),
         ...(body !== undefined && { 'Content-Type': 'application/json' }),
         ...headers,
       },
@@ -52,11 +48,6 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   const data = await readJson(response);
 
   if (!response.ok) {
-    // The saved key stopped working (for example it was changed on the server):
-    // forget it, so the app shows the key screen again.
-    if (response.status === 401 && options.apiKey === undefined) {
-      forgetApiKey({ rejectedByApi: true });
-    }
     if (isErrorBody(data)) {
       const { code, message, details } = data.error;
       throw new ApiError(response.status, code, message, details);

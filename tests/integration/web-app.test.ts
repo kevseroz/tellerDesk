@@ -8,6 +8,8 @@ import { createApp } from '../../src/app';
 import { config } from '../../src/config';
 import { createDb } from '../../src/db/knex';
 import { createLogger } from '../../src/shared/logger';
+import { sessionCookie } from './helpers';
+import { TEST_SESSION_TOKEN } from './test-staff';
 
 const INDEX_HTML = '<!doctype html><title>TellerDesk</title><div id="root"></div>';
 
@@ -25,7 +27,7 @@ beforeAll(() => {
 
   db = createDb(config.databaseUrl);
   app = createApp({
-    apiKey: config.apiKey,
+    cookieSecure: config.cookieSecure,
     logger: createLogger(config.logLevel),
     db,
     webDir: dir,
@@ -73,12 +75,14 @@ describe('web UI', () => {
   });
 
   it('never answers an API route with the page', async () => {
-    const unknown = await request(app).get('/api/does-not-exist').set('X-API-Key', config.apiKey);
+    const unknown = await request(app)
+      .get('/api/does-not-exist')
+      .set('Cookie', sessionCookie(TEST_SESSION_TOKEN));
     expect(unknown.status).toBe(404);
     expect(unknown.body.error.code).toBe('NOT_FOUND');
 
-    const noKey = await request(app).get('/api/customers');
-    expect(noKey.status).toBe(401);
+    const loggedOut = await request(app).get('/api/customers');
+    expect(loggedOut.status).toBe(401);
   });
 
   it('keeps /health and /docs', async () => {
@@ -95,7 +99,11 @@ describe('web UI', () => {
 
 describe('without WEB_DIR', () => {
   it('is the API only', async () => {
-    const apiOnly = createApp({ apiKey: config.apiKey, logger: createLogger('silent'), db });
+    const apiOnly = createApp({
+      cookieSecure: config.cookieSecure,
+      logger: createLogger('silent'),
+      db,
+    });
 
     const res = await request(apiOnly).get('/');
 

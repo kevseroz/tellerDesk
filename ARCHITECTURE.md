@@ -317,14 +317,42 @@ per branch or per account.
 
 ## 10. Security and operations
 
-**Access:**
+**Access: staff logins with a server-side session**
 
-- **An API key** in the `X-API-Key` header protects everything under `/api`. It's checked
-  before the request body is even parsed.
-- `/health` and `/docs` are public. `/health` also pings the database, so Docker can mark
-  the container unhealthy.
-- The first version has no user logins, so a key keeps the service closed with little
-  complexity. A real bank would use OAuth2 / OIDC, staff roles and an audit log.
+- **Passwords** are stored as **argon2id** hashes, the first choice of the OWASP password
+  storage guide: slow and memory-hungry on purpose, so guessing from a stolen hash is
+  expensive.
+- **Login** (`POST /api/auth/login`) gives the same answer for a wrong email and a wrong
+  password. For an unknown email it still checks the password against a dummy hash, so the
+  response time doesn't reveal which emails belong to staff either. A deactivated user is
+  only told so after the right password.
+- **The session:** a login stores a row in `staff_sessions` and puts a random 256-bit token
+  in a cookie that is **httpOnly** (JavaScript can't read it, so an XSS bug can't steal
+  it), **Secure** (HTTPS only), **SameSite=Lax** and limited to the path `/api`. The table
+  keeps only a SHA-256 of the token, so a leaked backup holds no usable sessions.
+- **Every `/api` request looks the session up** (one primary-key query, before the body is
+  parsed). Logout, the 8-hour expiry and deactivating a user all take effect on the very
+  next request.
+- **Why a session table, not a JWT?** A JWT is checked without the database. That's its
+  strength and its problem: it can't be taken back before it expires. Logout, a
+  deactivated user or a stolen token would need a deny list in the database, which is a
+  session table again. One indexed query per request costs little at this size.
+- **CSRF:** the browser sends the cookie by itself, so another website could try to make a
+  logged-in teller's browser post a transfer. `SameSite=Lax` already keeps the cookie off
+  cross-site `POST`s. On top of that, a request that changes data is refused with `403`
+  when the browser says another site started it (`Sec-Fetch-Site`, or `Origin` in older
+  browsers). These headers are set by the browser and a page can't fake them. It also
+  covers what Lax lets through: a sibling subdomain counts as the "same site". `GET`
+  requests never change anything. A CSRF token would work too, but needs more code on
+  both sides for no extra protection here.
+- **Password guessing:** at most 10 failed logins per IP address in 15 minutes
+  (`express-rate-limit`), then `429` even with the right password. Successful logins don't
+  count, so a branch whose tellers share one IP isn't locked out.
+- **No API key any more.** The old shared key had no identity (the audit log needs "who"),
+  couldn't be taken back from one client, and the browser had to keep it in
+  `localStorage`. A script logs in like a person (see the `curl` example in the README).
+- `/health`, `/docs` and the login itself are public. `/health` also pings the database,
+  so Docker can mark the container unhealthy.
 
 **Errors:** services throw typed errors (`NotFoundError`, `BusinessRuleError` ...). One
 middleware turns them into `{ error: { code, message, details } }` with the right status.
@@ -379,6 +407,11 @@ protection on purpose, ran the tests, and put it back:
   - TanStack Query handles server state: caching, loading and error states, and keeping
     the previous page visible while the next one loads.
   - Recharts draws the charts.
+- **Login:** the app never sees the session cookie (it's httpOnly). It asks
+  `GET /api/auth/me` who is logged in. A `401` from any request means the session ended,
+  so the app shows the login page and then goes back to the page the user was on
+  (`/login?next=...`). Only a path on this site is accepted as `next`, so a crafted link
+  can't send someone to another website after logging in (open redirect).
 - **Filters, pages, dates and the selected account live in the URL.** A view can be
   reloaded, shared or opened in a new tab, and Back works.
 - **Every state is designed:**
@@ -397,8 +430,12 @@ protection on purpose, ran the tests, and put it back:
 - **The date inside a reference number is the UTC date** (`TRX-20261207-…` for a
   transfer at 00:30 on 8 Dec in Istanbul). The database sets it in a migration, and it's
   only an identifier, never used to filter. Changing it would need a new migration.
-- **The web app keeps the API key in the browser** (`localStorage`). That's fine for a
-  back-office demo. A real app would use a login with an `httpOnly` session cookie.
+- **The login rate limit is counted in memory, per API process.** With several processes
+  each one counts on its own; a shared store (Redis, or a PostgreSQL table) would fix it.
+  Behind a load balancer, Express must also be told to trust it (`trust proxy`), or every
+  user has the balancer's IP address and they all share one limit.
+- **Sessions have no idle timeout.** A session lasts 8 hours from the login, even when
+  nobody uses it. A bank would also end it after, say, 15 idle minutes.
 - **The money forms need HTTPS or `localhost`.** `crypto.randomUUID()` (the idempotency
   key) and the copy button only work in a secure context. Plain HTTP on another host would
   break them.
@@ -411,11 +448,11 @@ protection on purpose, ran the tests, and put it back:
 1. **A recovery job** that marks old `PENDING` transactions as `FAILED`.
 2. **A cash/clearing account**, so every movement has two sides and the whole ledger adds
    up to zero.
-3. **Real authentication:** staff logins, roles (for example, who can make an account
-   passive) and an audit log of who did what.
+3. **Roles and an audit log:** who can make an account passive, and a record of who did
+   what.
 4. **An outbox table** written in the same transaction, so other services (notifications,
    fraud checks) get every money event exactly once.
-5. **Rate limiting** per API key, and stricter limits on the money routes.
+5. **Rate limiting per user** on the money routes, with the counts in a shared store.
 6. **Keyset pagination and a CSV export** for long histories and reports.
 7. **Monthly partitions** for `ledger_entries` and `transactions` when they grow into the
    hundreds of millions of rows. Old partitions could also be archived.

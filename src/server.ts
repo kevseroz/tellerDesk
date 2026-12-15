@@ -5,7 +5,7 @@ import { createLogger } from './shared/logger';
 
 const logger = createLogger(config.logLevel);
 const db = createDb(config.databaseUrl);
-const app = createApp({ apiKey: config.apiKey, logger, db, webDir: config.webDir });
+const app = createApp({ cookieSecure: config.cookieSecure, logger, db, webDir: config.webDir });
 
 const server = app.listen(config.port, (error) => {
   if (error) {

@@ -22,10 +22,18 @@ export class ValidationError extends AppError {
   }
 }
 
-// 401: no API key or a wrong one.
+// 401: not logged in (no session, or it ended), or a login that failed.
+// The code tells them apart: UNAUTHORIZED, INVALID_CREDENTIALS, USER_INACTIVE.
 export class UnauthorizedError extends AppError {
-  constructor(message = 'Missing or invalid API key') {
-    super(401, 'UNAUTHORIZED', message);
+  constructor(code = 'UNAUTHORIZED', message = 'You are not logged in, or your session has ended') {
+    super(401, code, message);
+  }
+}
+
+// 403: we know who is asking (or where the request comes from), and the answer is no.
+export class ForbiddenError extends AppError {
+  constructor(code: string, message: string) {
+    super(403, code, message);
   }
 }
 
@@ -48,5 +56,12 @@ export class ConflictError extends AppError {
 export class BusinessRuleError extends AppError {
   constructor(code: string, message: string, details?: unknown) {
     super(422, code, message, details);
+  }
+}
+
+// 429: too many attempts in a short time, e.g. failed logins.
+export class TooManyRequestsError extends AppError {
+  constructor(message: string) {
+    super(429, 'TOO_MANY_REQUESTS', message);
   }
 }

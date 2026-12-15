@@ -1,6 +1,6 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, NavLink, Outlet } from 'react-router';
-import { forgetApiKey } from '../api/api-key';
-import { queryClient } from '../api/query-client';
+import { endSession, logout, meQuery } from '../api/auth';
 import { LogOutIcon } from './icons';
 import { Logo } from './logo';
 import { Toaster } from './toaster';
@@ -20,9 +20,17 @@ const navLinkClass = ({ isActive }: { isActive: boolean }) =>
 
 // The frame around every page: header with navigation, and the page itself in <Outlet />.
 export function AppLayout() {
-  function handleForgetKey() {
-    queryClient.clear(); // drop the data that was loaded with this key
-    forgetApiKey();
+  const queryClient = useQueryClient();
+  const { data: user } = useQuery(meQuery); // RequireLogin made sure there is one
+
+  async function handleLogout() {
+    try {
+      await logout();
+    } catch {
+      // The server couldn't be reached: leave anyway. The session still ends on the
+      // server when it expires.
+    }
+    endSession(queryClient);
   }
 
   return (
@@ -48,15 +56,13 @@ export function AppLayout() {
               </NavLink>
             ))}
           </nav>
-          <Button
-            variant="ghost"
-            className="ml-auto px-3"
-            aria-label="Forget API key"
-            onClick={handleForgetKey}
-          >
-            <LogOutIcon />
-            <span className="hidden sm:inline">Forget API key</span>
-          </Button>
+          <div className="ml-auto flex items-center gap-1">
+            <span className="hidden text-sm text-muted md:inline">{user?.fullName}</span>
+            <Button variant="ghost" className="px-3" aria-label="Log out" onClick={handleLogout}>
+              <LogOutIcon />
+              <span className="hidden sm:inline">Log out</span>
+            </Button>
+          </div>
         </div>
       </header>
       <main id="main" className="mx-auto max-w-6xl px-4 pt-6 pb-16 sm:px-6">

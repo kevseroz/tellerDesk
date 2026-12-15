@@ -34,12 +34,12 @@ export function AlertIcon(props: ComponentProps<'svg'>) {
   );
 }
 
-export function KeyIcon(props: ComponentProps<'svg'>) {
+export function LogInIcon(props: ComponentProps<'svg'>) {
   return (
     <Icon {...props}>
-      <path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4" />
-      <path d="m21 2-9.6 9.6" />
-      <circle cx="7.5" cy="15.5" r="5.5" />
+      <path d="m10 17 5-5-5-5" />
+      <path d="M15 12H3" />
+      <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
     </Icon>
   );
 }

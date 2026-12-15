@@ -5,7 +5,13 @@ import addFormats from 'ajv-formats';
 import request, { type Response } from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { OPENAPI_PATH } from '../../src/api-docs';
-import { createTestApp, openAccount, postTransaction, uniqueEmail } from './helpers';
+import {
+  createStaffUser,
+  createTestApp,
+  openAccount,
+  postTransaction,
+  uniqueEmail,
+} from './helpers';
 
 const { app, db, api } = createTestApp();
 
@@ -14,14 +20,14 @@ afterAll(async () => {
 });
 
 describe('API documentation', () => {
-  it('serves Swagger UI at /docs without an API key', async () => {
+  it('serves Swagger UI at /docs without a login', async () => {
     const res = await request(app).get('/docs/');
 
     expect(res.status).toBe(200);
     expect(res.text).toContain('swagger-ui');
   });
 
-  it('serves the spec at /openapi.json without an API key', async () => {
+  it('serves the spec at /openapi.json without a login', async () => {
     const res = await request(app).get('/openapi.json');
 
     expect(res.status).toBe(200);
@@ -60,6 +66,22 @@ describe('responses match docs/openapi.yaml', () => {
 
   it('health', async () => {
     expectToMatchSpec(await request(app).get('/health'), 'get', '/health');
+  });
+
+  it('auth', async () => {
+    const user = await createStaffUser(db);
+
+    const loggedIn = await request(app).post('/api/auth/login').send(user);
+    expectToMatchSpec(loggedIn, 'post', '/api/auth/login');
+    expectToMatchSpec(
+      await request(app)
+        .post('/api/auth/login')
+        .send({ ...user, password: 'wrong' }),
+      'post',
+      '/api/auth/login',
+    ); // 401
+    expectToMatchSpec(await api.get('/api/auth/me'), 'get', '/api/auth/me');
+    expectToMatchSpec(await request(app).get('/api/auth/me'), 'get', '/api/auth/me'); // 401
   });
 
   it('customers', async () => {

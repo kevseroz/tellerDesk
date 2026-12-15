@@ -27,7 +27,6 @@ export default defineConfig({
           env: {
             NODE_ENV: 'test',
             DATABASE_URL: TEST_DATABASE_URL,
-            API_KEY: 'test-api-key-0123456789',
             LOG_LEVEL: 'silent',
           },
         },

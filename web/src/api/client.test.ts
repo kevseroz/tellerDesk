@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import { getApiKey, saveApiKey, wasApiKeyRejected } from './api-key';
 import { ApiError, apiRequest, errorMessage, fieldErrorsFrom } from './client';
 
 // Replaces the browser's fetch with a fake that answers with the given status and body.
@@ -23,8 +22,7 @@ async function apiErrorFrom(request: Promise<unknown>): Promise<ApiError> {
 }
 
 describe('apiRequest', () => {
-  it('sends the saved API key and returns the JSON answer', async () => {
-    saveApiKey('saved-key');
+  it('returns the JSON answer, and adds no login header (the browser sends the cookie)', async () => {
     const fetchMock = fakeFetch(200, { data: [] });
 
     const result = await apiRequest('/customers');
@@ -32,7 +30,7 @@ describe('apiRequest', () => {
     expect(result).toEqual({ data: [] });
     const { url, headers } = sentRequest(fetchMock);
     expect(url).toBe('/api/customers');
-    expect(headers['X-API-Key']).toBe('saved-key');
+    expect(headers).toEqual({});
   });
 
   it('builds the query string and leaves out empty values', async () => {
@@ -87,26 +85,6 @@ describe('apiRequest', () => {
 
     expect(error.status).toBe(0);
     expect(error.code).toBe('NETWORK_ERROR');
-  });
-
-  it('forgets the saved key when the API rejects it (401)', async () => {
-    saveApiKey('old-key');
-    fakeFetch(401, { error: { code: 'UNAUTHORIZED', message: 'Missing or invalid API key' } });
-
-    await apiErrorFrom(apiRequest('/customers'));
-
-    expect(getApiKey()).toBeNull();
-    expect(wasApiKeyRejected()).toBe(true);
-  });
-
-  it('keeps the saved key when only a key being tested is rejected', async () => {
-    saveApiKey('good-key');
-    const fetchMock = fakeFetch(401, { error: { code: 'UNAUTHORIZED', message: 'x' } });
-
-    await apiErrorFrom(apiRequest('/customers', { apiKey: 'typo-key' }));
-
-    expect(sentRequest(fetchMock).headers['X-API-Key']).toBe('typo-key');
-    expect(getApiKey()).toBe('good-key');
   });
 });
 

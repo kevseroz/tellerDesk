@@ -1,16 +1,24 @@
-import { createBrowserRouter, Navigate } from 'react-router';
+import { createBrowserRouter, Navigate, type RouteObject } from 'react-router';
 import { AppLayout } from './components/app-layout';
+import { RequireLogin } from './features/auth/require-login';
 import { AccountRedirect } from './features/accounts/account-redirect';
 import { CustomerDetailPage } from './features/customers/customer-detail-page';
 import { CustomersPage } from './features/customers/customers-page';
+import { LoginPage } from './pages/login-page';
 import { NotFoundPage } from './pages/not-found-page';
 import { RouteErrorPage } from './pages/route-error-page';
 
-// URL -> page. Every page is shown inside AppLayout (header + navigation).
-export const router = createBrowserRouter([
+// URL -> page. The login page stands alone; every other page needs a logged-in user and
+// is shown inside AppLayout (header + navigation).
+export const routes: RouteObject[] = [
+  { path: '/login', element: <LoginPage /> },
   {
     path: '/',
-    element: <AppLayout />,
+    element: (
+      <RequireLogin>
+        <AppLayout />
+      </RequireLogin>
+    ),
     // Opening /reports directly: its code (lazy, below) is fetched before the first
     // render. For that moment there's only a quiet "Loading…" for screen readers.
     hydrateFallbackElement: (
@@ -45,4 +53,6 @@ export const router = createBrowserRouter([
       },
     ],
   },
-]);
+];
+
+export const router = createBrowserRouter(routes);

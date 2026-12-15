@@ -3,7 +3,6 @@ import { loadConfig } from '../../src/config/load-config';
 
 const validEnv = {
   DATABASE_URL: 'postgres://tellerdesk:tellerdesk@localhost:5432/tellerdesk',
-  API_KEY: 'a-long-enough-api-key',
 };
 
 describe('loadConfig', () => {
@@ -14,7 +13,7 @@ describe('loadConfig', () => {
       env: 'development',
       port: 3000,
       databaseUrl: 'postgres://tellerdesk:tellerdesk@localhost:5432/tellerdesk',
-      apiKey: 'a-long-enough-api-key',
+      cookieSecure: true,
       logLevel: 'info',
     });
   });
@@ -26,7 +25,7 @@ describe('loadConfig', () => {
   });
 
   it('fails when DATABASE_URL is missing', () => {
-    expect(() => loadConfig({ API_KEY: validEnv.API_KEY })).toThrow(/DATABASE_URL/);
+    expect(() => loadConfig({})).toThrow(/DATABASE_URL/);
   });
 
   it('fails when DATABASE_URL is not a postgres url', () => {
@@ -35,8 +34,13 @@ describe('loadConfig', () => {
     );
   });
 
-  it('fails when API_KEY is too short', () => {
-    expect(() => loadConfig({ ...validEnv, API_KEY: 'short' })).toThrow(/API_KEY/);
+  it('sends the session cookie over HTTPS only, unless COOKIE_SECURE=false', () => {
+    expect(loadConfig(validEnv).cookieSecure).toBe(true);
+    expect(loadConfig({ ...validEnv, COOKIE_SECURE: 'false' }).cookieSecure).toBe(false);
+  });
+
+  it('fails when COOKIE_SECURE is not a yes/no value', () => {
+    expect(() => loadConfig({ ...validEnv, COOKIE_SECURE: 'maybe' })).toThrow(/COOKIE_SECURE/);
   });
 
   it('serves no web UI unless WEB_DIR is set', () => {

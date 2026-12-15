@@ -2,6 +2,10 @@ import type { Knex } from 'knex';
 import { AccountController } from './modules/accounts/account.controller';
 import { AccountRepository } from './modules/accounts/account.repository';
 import { AccountService } from './modules/accounts/account.service';
+import { AuthController } from './modules/auth/auth.controller';
+import { AuthRepository } from './modules/auth/auth.repository';
+import { AuthService } from './modules/auth/auth.service';
+import { requireLogin } from './modules/auth/require-login';
 import { CustomerController } from './modules/customers/customer.controller';
 import { CustomerRepository } from './modules/customers/customer.repository';
 import { CustomerService } from './modules/customers/customer.service';
@@ -21,7 +25,8 @@ import { TransactionService } from './modules/transactions/transaction.service';
 // so no class creates its own dependencies, and tests can pass different ones.
 //
 //   db -> repositories -> services -> controllers
-export function createContainer(db: Knex) {
+export function createContainer(db: Knex, { cookieSecure }: { cookieSecure: boolean }) {
+  const authRepository = new AuthRepository(db);
   const customerRepository = new CustomerRepository(db);
   const accountRepository = new AccountRepository(db);
   const transactionRepository = new TransactionRepository(db);
@@ -29,6 +34,7 @@ export function createContainer(db: Knex) {
   const historyRepository = new HistoryRepository(db);
   const reportRepository = new ReportRepository(db);
 
+  const authService = new AuthService(authRepository);
   const customerService = new CustomerService(customerRepository);
   const accountService = new AccountService(accountRepository, customerService);
   const transactionService = new TransactionService(
@@ -42,6 +48,8 @@ export function createContainer(db: Knex) {
   const reportService = new ReportService(reportRepository, accountService);
 
   return {
+    requireLogin: requireLogin(authService),
+    authController: new AuthController(authService, cookieSecure),
     customerController: new CustomerController(customerService),
     accountController: new AccountController(accountService),
     transactionController: new TransactionController(transactionService),

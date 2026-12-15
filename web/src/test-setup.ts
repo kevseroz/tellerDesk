@@ -16,7 +16,7 @@ HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
 window.scrollTo = () => {};
 Element.prototype.scrollIntoView = () => {};
 
-// After every test: remove what was rendered, the saved API key and any fake fetch.
+// After every test: remove what was rendered, anything saved in localStorage and any fake fetch.
 afterEach(() => {
   cleanup();
   localStorage.clear();
