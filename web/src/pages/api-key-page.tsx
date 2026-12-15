@@ -48,7 +48,7 @@ export function ApiKeyPage() {
       >
         <div className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
           <Logo />
-          YUI <span className="font-normal text-muted">Back office</span>
+          TellerDesk <span className="font-normal text-muted">Back office</span>
         </div>
         <h1 id="api-key-title" className="mt-8 text-xl font-semibold tracking-tight">
           Connect to the API

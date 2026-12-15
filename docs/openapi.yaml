@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: YUI Financial Transactions API
+  title: TellerDesk API
   version: 1.0.0
   description: |
     Customers, accounts, deposits, withdrawals and transfers, account history and reports.

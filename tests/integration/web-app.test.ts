@@ -9,7 +9,7 @@ import { config } from '../../src/config';
 import { createDb } from '../../src/db/knex';
 import { createLogger } from '../../src/shared/logger';
 
-const INDEX_HTML = '<!doctype html><title>YUI</title><div id="root"></div>';
+const INDEX_HTML = '<!doctype html><title>TellerDesk</title><div id="root"></div>';
 
 let dir: string;
 let db: Knex;
@@ -17,7 +17,7 @@ let app: ReturnType<typeof createApp>;
 
 // A tiny fake build: the same shape as web/dist.
 beforeAll(() => {
-  dir = mkdtempSync(path.join(tmpdir(), 'yui-web-'));
+  dir = mkdtempSync(path.join(tmpdir(), 'tellerdesk-web-'));
   writeFileSync(path.join(dir, 'index.html'), INDEX_HTML);
   writeFileSync(path.join(dir, 'favicon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
   mkdirSync(path.join(dir, 'assets'));

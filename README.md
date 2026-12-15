@@ -1,8 +1,11 @@
-# YUI: Financial Transactions & Money Transfer System
+# TellerDesk
 
-A REST API for a small bank: customers, accounts in TRY / USD / EUR, deposits,
-withdrawals, transfers between accounts, account history and reports. It comes with a
-back-office web app for bank staff.
+A money-transfer system for a small bank, built to explore concurrency and data
+consistency.
+
+It's a REST API for customers, accounts in TRY / USD / EUR, deposits, withdrawals,
+transfers between accounts, account history and reports, with a back-office web app for
+bank staff.
 
 The API makes sure that money is never lost or created by mistake:
 
@@ -25,7 +28,7 @@ filtered to withdrawals between 50 and 1000, largest first.
 
 ![Account page with the balance card and filtered movements](docs/screenshots/account.png)
 
-**A transfer:** the receiver was found by name, and the owner is shown before any money
+**A transfer:** the receiver's account is checked, and its owner is shown before any money
 moves.
 
 ![Transfer dialog with the receiver confirmed](docs/screenshots/transfer.png)
@@ -179,9 +182,9 @@ cd web && npm test     # web app
   - transfers in a circle;
   - the same key sent 5 times at once;
   - a final check that every balance equals the sum of its ledger.
-- Integration tests use a separate `yui_test` database, never the development data.
+- Integration tests use a separate `tellerdesk_test` database, never the development data.
   Docker creates it the first time the database volume is created. If your volume is
-  older than that: `docker compose exec db createdb -U yui yui_test`.
+  older than that: `docker compose exec db createdb -U tellerdesk tellerdesk_test`.
 - **Web tests** (Vitest and Testing Library) cover the forms, filters, the date picker and
   the pages, with a mocked API.
 

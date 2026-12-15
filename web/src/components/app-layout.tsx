@@ -38,7 +38,7 @@ export function AppLayout() {
         <div className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4 sm:gap-8 sm:px-6">
           <Link to="/" className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
             <Logo />
-            YUI
+            TellerDesk
             <span className="hidden font-normal text-muted sm:inline">Back office</span>
           </Link>
           <nav aria-label="Main" className="flex gap-1 text-sm">

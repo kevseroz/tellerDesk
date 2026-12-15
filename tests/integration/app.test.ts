@@ -29,7 +29,7 @@ describe('GET /health', () => {
   });
 
   it('returns 503 when the database is not reachable', async () => {
-    const brokenDb = createDb('postgres://yui:yui@localhost:1/nothing');
+    const brokenDb = createDb('postgres://tellerdesk:tellerdesk@localhost:1/nothing');
     const brokenApp = createApp({
       apiKey: config.apiKey,
       logger: createLogger('silent'),

@@ -5,9 +5,9 @@ services:
   db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: yui
-      POSTGRES_PASSWORD: yui
-      POSTGRES_DB: yui
+      POSTGRES_USER: tellerdesk
+      POSTGRES_PASSWORD: tellerdesk
+      POSTGRES_DB: tellerdesk
     ports:
       # Outside port can be changed if 5432 is taken: DB_PORT=5433 docker compose up
       # (the API still reaches the database inside Docker on db:5432).
@@ -17,7 +17,7 @@ services:
       # Scripts here run once, on the first start with an empty volume.
       - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U yui -d yui']
+      test: ['CMD-SHELL', 'pg_isready -U tellerdesk -d tellerdesk']
       interval: 5s
       timeout: 3s
       retries: 10
@@ -32,7 +32,7 @@ services:
       NODE_ENV: production
       PORT: 3000
       # "db" is the name of the database service: containers find each other by name.
-      DATABASE_URL: postgres://yui:yui@db:5432/yui
+      DATABASE_URL: postgres://tellerdesk:tellerdesk@db:5432/tellerdesk
       # For trying the project locally. A real deployment sets its own secret key.
       API_KEY: ${API_KEY:-dev-api-key-change-me}
       LOG_LEVEL: info

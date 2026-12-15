@@ -1,7 +1,7 @@
 {
-  "name": "yui-web",
+  "name": "tellerdesk-web",
   "version": "1.0.0",
-  "description": "Back-office web app for the YUI money transfer API",
+  "description": "Back-office web app for the TellerDesk money transfer API",
   "private": true,
   "type": "module",
   "scripts": {

@@ -134,12 +134,12 @@ Count for the same filters: Bitmap Index Scan on the same index, **0.71 ms**.
 
 ## How to run it again
 
-The integration tests reset `yui_test` (rollback + migrate) on every run, so it is safe
+The integration tests reset `tellerdesk_test` (rollback + migrate) on every run, so it is safe
 to load test data there. Load this, then run any query above with
 `EXPLAIN (ANALYZE, BUFFERS)` in front:
 
 ```bash
-docker compose exec -T db psql -U yui -d yui_test
+docker compose exec -T db psql -U tellerdesk -d tellerdesk_test
 ```
 
 ```sql

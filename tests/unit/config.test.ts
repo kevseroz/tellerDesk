@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../../src/config/load-config';
 
 const validEnv = {
-  DATABASE_URL: 'postgres://yui:yui@localhost:5432/yui',
+  DATABASE_URL: 'postgres://tellerdesk:tellerdesk@localhost:5432/tellerdesk',
   API_KEY: 'a-long-enough-api-key',
 };
 
@@ -13,7 +13,7 @@ describe('loadConfig', () => {
     expect(config).toEqual({
       env: 'development',
       port: 3000,
-      databaseUrl: 'postgres://yui:yui@localhost:5432/yui',
+      databaseUrl: 'postgres://tellerdesk:tellerdesk@localhost:5432/tellerdesk',
       apiKey: 'a-long-enough-api-key',
       logLevel: 'info',
     });

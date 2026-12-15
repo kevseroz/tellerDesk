@@ -147,7 +147,7 @@ export function DateRangeField({ label, value, onChange, error }: Props) {
               endMonth={today} // no paging into future months
               defaultMonth={start ?? toDate(value.to) ?? toDate(value.from) ?? today}
               autoFocus // focus goes to the selected day (or today), so arrows work at once
-              className="yui-calendar" // our colours: see index.css
+              className="app-calendar" // our colours: see index.css
             />
           </div>
           <div className="mt-2 flex min-h-8 items-center justify-between gap-3 border-t border-line px-1 pt-2 text-xs text-muted">

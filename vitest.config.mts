@@ -1,9 +1,10 @@
 import { defineConfig } from 'vitest/config';
 
-// The integration tests always use the separate yui_test database
+// The integration tests always use the separate tellerdesk_test database
 // (created by docker/postgres/init), never the development database.
 const TEST_DATABASE_URL =
-  process.env.TEST_DATABASE_URL ?? 'postgres://yui:yui@localhost:5432/yui_test';
+  process.env.TEST_DATABASE_URL ??
+  'postgres://tellerdesk:tellerdesk@localhost:5432/tellerdesk_test';
 
 export default defineConfig({
   test: {

@@ -323,7 +323,7 @@ per branch or per account.
   before the request body is even parsed.
 - `/health` and `/docs` are public. `/health` also pings the database, so Docker can mark
   the container unhealthy.
-- There are no user logins in the brief, so a key keeps the service closed with little
+- The first version has no user logins, so a key keeps the service closed with little
   complexity. A real bank would use OAuth2 / OIDC, staff roles and an audit log.
 
 **Errors:** services throw typed errors (`NotFoundError`, `BusinessRuleError` ...). One
@@ -355,7 +355,7 @@ port, so no CORS is needed. In development, Vite forwards `/api` to the API, the
 | Integration | Every endpoint through HTTP (supertest) against a real PostgreSQL. Constraints and triggers. The concurrency tests | Locks, constraints and SQL can't be tested with mocks |
 | Web         | Forms, filters, the date picker, the pages (Testing Library, mocked API)                                           | What a user sees and does, not the implementation     |
 
-Integration tests use their own `yui_test` database:
+Integration tests use their own `tellerdesk_test` database:
 
 - It's rebuilt from the migrations at the start of every run. The setup refuses any
   database whose name doesn't end in `_test`.
