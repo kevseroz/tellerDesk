@@ -153,7 +153,7 @@ export class TransactionService {
         throw failedTransactionError(reason, pending.referenceNo);
       }
       // Anything else (e.g. the database went down): nothing was moved and the
-      // row stays PENDING. A recovery job would mark old PENDING rows as FAILED.
+      // row stays PENDING. The recovery job (pending-recovery.ts) cancels it later.
       throw error;
     }
   }

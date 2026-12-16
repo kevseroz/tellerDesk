@@ -17,7 +17,8 @@ The API makes sure that money is never lost or created by mistake:
 The reasons for these choices, and what I rejected, are in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 **Stack:** Node.js 22, TypeScript, Express 5, PostgreSQL 16, Knex, Zod, pino, Vitest.
-The web app uses React 19, Vite, TanStack Query, Tailwind CSS and Recharts.
+The web app uses React 19, Vite, TanStack Query, Tailwind CSS and Recharts. Browser tests
+use Playwright.
 
 ## Screenshots
 
@@ -193,6 +194,7 @@ npm run db:up          # the integration tests need PostgreSQL
 npm test               # API: unit + integration tests
 npm run test:unit      # only the unit tests, no database needed
 cd web && npm test     # web app
+npm run e2e            # browser tests: builds and starts its own Docker stack
 ```
 
 - **Unit tests** check the business rules, validation, config and error handling without
@@ -209,6 +211,15 @@ cd web && npm test     # web app
   older than that: `docker compose exec db createdb -U tellerdesk tellerdesk_test`.
 - **Web tests** (Vitest and Testing Library) cover the forms, filters, the date picker and
   the pages, with a mocked API.
+- **Browser tests** (Playwright, Chromium) click through the real app in Docker: log in
+  and land on the page you asked for; add two customers, open accounts, deposit, transfer,
+  and check the balances, the movements on both sides and the Reports page; a withdrawal
+  larger than the balance; what a teller and an admin can each see and do.
+  - `npm run e2e` starts its own stack (project `tellerdesk-e2e`, port 3100) with an empty
+    database, and deletes it at the end. Your own stack on port 3000 is not touched.
+  - Against an app that is already running: `E2E_BASE_URL=http://localhost:3000 npm run e2e`.
+  - The first time, install the browser: `npx playwright install chromium`.
+  - A failed test keeps a trace: `npx playwright show-trace test-results/…/trace.zip`.
 
 Also: `npm run typecheck`, `npm run lint` and `npm run format:check` (the web app has the
 same first two).
@@ -226,6 +237,7 @@ src/
   shared/                errors, middlewares (request id + logs, CSRF check, errors), money, dates, pages
   web-app.ts             serves the built web app in production
 tests/unit, tests/integration
+e2e/                     browser tests (Playwright) and the Docker stack they run against
 web/                     the back-office web app (React)
 docs/                    OpenAPI spec, EXPLAIN ANALYZE of the history query, UI design notes
 ```

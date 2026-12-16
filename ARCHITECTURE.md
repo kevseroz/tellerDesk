@@ -491,6 +491,7 @@ port, so no CORS is needed. In development, Vite forwards `/api` to the API, the
 | Unit        | Business rules, schemas, config, error handling, the transaction service with fake repositories                    | Fast. Every rule is checked without a database        |
 | Integration | Every endpoint through HTTP (supertest) against a real PostgreSQL. Constraints and triggers. The concurrency tests | Locks, constraints and SQL can't be tested with mocks |
 | Web         | Forms, filters, the date picker, the pages (Testing Library, mocked API)                                           | What a user sees and does, not the implementation     |
+| Browser     | 5 flows in a real Chromium against the app in Docker (Playwright)                                                  | The pieces together: UI, API, database, cookies       |
 
 Integration tests use their own `tellerdesk_test` database:
 
@@ -509,6 +510,36 @@ protection on purpose, ran the tests, and put it back:
 - **No sorted lock order:** 89 of the 100 opposite transfers failed with a deadlock. The
   concurrency test failed.
 - **A broken business rule or report query:** the matching unit test or report test failed.
+
+### Browser tests: few, and on purpose
+
+The other tests already check the rules, the SQL and each screen. The browser tests check
+that the pieces work together: a real browser, the built web app, the API, the database,
+and the session cookie. So there are only five, one per thing a teller or admin really does
+(log in, move money, a refused withdrawal, roles).
+
+What keeps them stable:
+
+- **Their own stack.** `npm run e2e` starts Docker Compose under another project name and
+  other ports, with an empty database, and deletes it at the end
+  ([e2e/stack.ts](e2e/stack.ts)). The same command works on any machine with Docker.
+- **Find things the way a user does:** by role and label, never by CSS class:
+  `getByRole('button', { name: 'Deposit' })`, `getByLabel('Amount')`. A restyle doesn't
+  break them.
+- **No sleeps.** Every check waits until it's true (Playwright's `expect` retries for a
+  few seconds), so a slow request isn't a failure and a fast one isn't a race.
+- **Each test makes its own data**, with a random ending on every name, and the Reports
+  page is compared **before and after**, not with a fixed number. So the tests also pass
+  against a database that already has data (`E2E_BASE_URL`), and in any order.
+- **One worker, no retries.** The tests share one database, and the Reports page shows the
+  whole bank. A retry would hide a test that fails now and then.
+
+I planted seven bugs, one at a time, and each one failed a browser test: logout that keeps
+the session on the server, a debit that adds money, a refused withdrawal that isn't
+recorded, tellers seeing "Make passive", no "not enough balance" message, transfer
+directions swapped, and a login that forgets the page you asked for. The third one passed
+at first: the test only checked that "Not enough balance" appeared on Reports, and an
+earlier run had already put it there. It now compares the count before and after.
 
 ## 12. Web app
 
