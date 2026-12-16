@@ -284,3 +284,18 @@ describe('audit_log', () => {
     ).rejects.toMatchObject({ constraint: 'audit_log_entity_type_valid' });
   });
 });
+
+describe('audit_log actor', () => {
+  it('needs a staff user for every action except the system cancelling a stuck transaction', async () => {
+    const row = { entity_type: 'TRANSACTION', entity_id: randomUUID() };
+    const staff = await db('staff_users').first('id');
+
+    await expect(
+      db('audit_log').insert({ ...row, actor_id: null, action: 'DEPOSIT' }),
+    ).rejects.toMatchObject({ constraint: 'audit_log_actor_matches_action' });
+    await expect(
+      db('audit_log').insert({ ...row, actor_id: staff.id, action: 'TRANSACTION_TIMED_OUT' }),
+    ).rejects.toMatchObject({ constraint: 'audit_log_actor_matches_action' });
+    await db('audit_log').insert({ ...row, actor_id: null, action: 'TRANSACTION_TIMED_OUT' });
+  });
+});

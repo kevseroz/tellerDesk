@@ -160,6 +160,10 @@ Every error has the same shape:
 A transfer refused by a business rule is still saved, as `FAILED` with its reason.
 That way it shows up in the reports.
 
+A request that got stuck half-way (say the server crashed) stays `PENDING`. A background
+job in the API cancels it after 5 minutes (`PENDING_TIMEOUT_MINUTES`): `FAILED` with
+`TIMED_OUT`, and no money moves. Admins see it on the Activity page, done by "System".
+
 ## Develop locally
 
 You need Node.js 22 and Docker (for PostgreSQL).

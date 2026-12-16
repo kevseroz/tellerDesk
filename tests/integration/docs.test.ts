@@ -92,6 +92,19 @@ describe('responses match docs/openapi.yaml', () => {
       'get',
       '/api/audit-log',
     );
+    // A row by the system (the recovery job): its actor is null.
+    await db('audit_log').insert({
+      actor_id: null,
+      action: 'TRANSACTION_TIMED_OUT',
+      entity_type: 'TRANSACTION',
+      entity_id: randomUUID(),
+      details: { referenceNo: 'TRX-20261216-00000001' },
+    });
+    const systemRows = await adminApi
+      .get('/api/audit-log')
+      .query({ action: 'TRANSACTION_TIMED_OUT' });
+    expect(systemRows.body.data[0].actor).toBeNull();
+    expectToMatchSpec(systemRows, 'get', '/api/audit-log');
     expectToMatchSpec(
       await adminApi.get('/api/audit-log').query({ action: 'NOPE' }),
       'get',

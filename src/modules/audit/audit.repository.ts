@@ -6,9 +6,10 @@ import type { AuditAction, AuditLogQuery } from './audit.schemas';
 
 export type AuditEntityType = 'CUSTOMER' | 'ACCOUNT' | 'TRANSACTION';
 
-// What a service records about one action.
+// What a service records about one action. actorId is null only for the system's own
+// action, TRANSACTION_TIMED_OUT (a CHECK constraint enforces that).
 export type NewAuditEntry = {
-  actorId: string;
+  actorId: string | null;
   action: AuditAction;
   entityType: AuditEntityType;
   entityId: string;
@@ -23,7 +24,7 @@ export type AuditEntry = {
   entityId: string;
   details: Record<string, unknown>;
   createdAt: Date;
-  actor: { id: string; fullName: string; email: string; role: StaffRole };
+  actor: { id: string; fullName: string; email: string; role: StaffRole } | null; // null = the system
 };
 
 type AuditEntryRow = {
@@ -33,7 +34,10 @@ type AuditEntryRow = {
   entity_id: string;
   details: Record<string, unknown>; // JSONB comes back already parsed
   created_at: Date;
-  actor_id: string;
+  // null for the system's rows. The LEFT JOIN then finds no user and the three columns
+  // below are null too; they're only read when actor_id is set (the foreign key then
+  // guarantees the user exists).
+  actor_id: string | null;
   actor_full_name: string;
   actor_email: string;
   actor_role: StaffRole;
@@ -47,12 +51,15 @@ function toAuditEntry(row: AuditEntryRow): AuditEntry {
     entityId: row.entity_id,
     details: row.details,
     createdAt: row.created_at,
-    actor: {
-      id: row.actor_id,
-      fullName: row.actor_full_name,
-      email: row.actor_email,
-      role: row.actor_role,
-    },
+    actor:
+      row.actor_id === null
+        ? null
+        : {
+            id: row.actor_id,
+            fullName: row.actor_full_name,
+            email: row.actor_email,
+            role: row.actor_role,
+          },
   };
 }
 
@@ -83,7 +90,7 @@ export class AuditRepository {
     const [rows, counted] = await Promise.all([
       filtered
         .clone()
-        .join('staff_users as u', 'u.id', 'a.actor_id')
+        .leftJoin('staff_users as u', 'u.id', 'a.actor_id') // the system's rows have no user
         .select<AuditEntryRow[]>(
           'a.id',
           'a.action',

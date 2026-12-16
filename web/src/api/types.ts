@@ -99,7 +99,11 @@ export type Transaction = {
 export type PeriodKind = 'day' | 'week' | 'month';
 
 export type FailureReason =
-  'INSUFFICIENT_FUNDS' | 'SOURCE_ACCOUNT_PASSIVE' | 'TARGET_ACCOUNT_PASSIVE' | 'CURRENCY_MISMATCH';
+  | 'INSUFFICIENT_FUNDS'
+  | 'SOURCE_ACCOUNT_PASSIVE'
+  | 'TARGET_ACCOUNT_PASSIVE'
+  | 'CURRENCY_MISMATCH'
+  | 'TIMED_OUT'; // stuck in PENDING, cancelled by the system
 
 // One currency's totals. In = deposits, out = withdrawals; transfers stay inside the bank.
 export type CurrencySummary = {
@@ -149,6 +153,7 @@ export const AUDIT_ACTIONS = [
   'DEPOSIT',
   'WITHDRAWAL',
   'TRANSFER',
+  'TRANSACTION_TIMED_OUT', // by the system: a stuck PENDING request was cancelled
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -175,6 +180,9 @@ export type AuditDetails = {
   amount?: string;
   sourceAccountId?: string | null;
   targetAccountId?: string | null;
+  // a stuck request the system cancelled
+  type?: TransactionType;
+  timeoutMinutes?: number;
 };
 
 export type AuditEntry = {
@@ -184,5 +192,5 @@ export type AuditEntry = {
   entityId: string;
   details: AuditDetails;
   createdAt: string;
-  actor: StaffUser;
+  actor: StaffUser | null; // null = the system did it
 };

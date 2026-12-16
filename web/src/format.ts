@@ -99,6 +99,7 @@ export const FAILURE_REASON_LABELS: Record<FailureReason, string> = {
   SOURCE_ACCOUNT_PASSIVE: 'Sending account was passive',
   TARGET_ACCOUNT_PASSIVE: 'Receiving account was passive',
   CURRENCY_MISMATCH: 'Different currencies',
+  TIMED_OUT: 'Got stuck and was cancelled',
 };
 
 // "1 deposit", "3 deposits": English only needs an "s" for the words used here.

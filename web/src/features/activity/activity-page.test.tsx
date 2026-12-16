@@ -74,6 +74,23 @@ const ENTRIES: AuditEntry[] = [
     entityType: 'ACCOUNT',
     details: { accountNumber: '1000000043', currency: 'EUR', customerName: 'Ada Lovelace' },
   }),
+  // By the system, not a person: the recovery job cancelled a stuck request.
+  entry(5, {
+    action: 'TRANSACTION_TIMED_OUT',
+    entityType: 'TRANSACTION',
+    actor: null,
+    details: {
+      referenceNo: 'TRX-20261216-00000003',
+      type: 'WITHDRAWAL',
+      status: 'FAILED',
+      failureReason: 'TIMED_OUT',
+      amount: '40.00',
+      currency: 'TRY',
+      sourceAccountId: 'source-account',
+      targetAccountId: null,
+      timeoutMinutes: 5,
+    },
+  }),
 ];
 
 // A fake API: the logged-in user (an admin unless `me` says otherwise), the staff list,
@@ -108,7 +125,7 @@ describe('ActivityPage', () => {
     renderWithProviders(<ActivityPage />, { url: '/activity' });
 
     const rows = await screen.findAllByRole('row');
-    const [transfer, status, edit, opened] = rows.slice(1); // the first row is the header
+    const [transfer, status, edit, opened, cancelled] = rows.slice(1); // [0] is the header
 
     expect(within(transfer).getByText('Transfer')).toBeTruthy();
     expect(within(transfer).getByText('Failed')).toBeTruthy();
@@ -130,6 +147,13 @@ describe('ActivityPage', () => {
 
     expect(within(opened).getByText('Opened an account')).toBeTruthy();
     expect(within(opened).getByText('For Ada Lovelace')).toBeTruthy();
+
+    expect(within(cancelled).getByText('Cancelled a stuck withdrawal')).toBeTruthy();
+    expect(within(cancelled).getByText('Automatic')).toBeTruthy();
+    expect(within(cancelled).getAllByText(/System/).length).toBeGreaterThan(0);
+    expect(
+      within(cancelled).getByText('Still pending after 5 minutes. No money moved.'),
+    ).toBeTruthy();
   });
 
   it('filters by staff (deactivated users included) and by action', async () => {

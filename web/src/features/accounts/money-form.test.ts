@@ -87,6 +87,9 @@ describe('errorsFromApi', () => {
     expect(errorsFromApi(new ApiError(422, 'TARGET_ACCOUNT_PASSIVE', ''), 'deposit').form).toMatch(
       /passive/,
     );
+    expect(errorsFromApi(new ApiError(422, 'TIMED_OUT', ''), 'deposit').form).toMatch(
+      /No money moved/,
+    );
   });
 
   it('maps the API’s field names to the form’s', () => {

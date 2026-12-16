@@ -65,6 +65,11 @@ tags:
     description: |
       Every money request needs an `Idempotency-Key` header (e.g. a new UUID per request).
       Sending the same request again with the same key never moves the money twice.
+
+      A request that is still `PENDING` after 5 minutes (`PENDING_TIMEOUT_MINUTES`) got
+      stuck, e.g. the server crashed half-way. A background job cancels it: `FAILED` with
+      `TIMED_OUT`, and no money moves. Sending it again with the same key then answers
+      `422 TIMED_OUT`; send it with a new key to try again.
   - name: History
   - name: Reports
   - name: Audit
@@ -862,6 +867,7 @@ components:
         - DEPOSIT
         - WITHDRAWAL
         - TRANSFER
+        - TRANSACTION_TIMED_OUT
 
     AuditEntry:
       type: object
@@ -884,11 +890,14 @@ components:
             - `ACCOUNT_STATUS_CHANGED`: `accountNumber`, `from`, `to`
             - `DEPOSIT`, `WITHDRAWAL`, `TRANSFER`: `referenceNo`, `status` (`SUCCESS` or
               `FAILED`), `failureReason`, `amount`, `currency`, `sourceAccountId`, `targetAccountId`
+            - `TRANSACTION_TIMED_OUT` (by the system): the same as a money action, plus `type`
+              and `timeoutMinutes`
           examples:
             - { accountNumber: '1000000042', from: ACTIVE, to: PASSIVE }
         createdAt: { type: string, format: date-time }
         actor:
-          type: object
+          type: [object, 'null']
+          description: The staff user who did it, or `null` when the system did (the recovery job).
           required: [id, fullName, email, role]
           properties:
             id: { type: string, format: uuid }
@@ -932,7 +941,15 @@ components:
       description: DEBIT = money left the account, CREDIT = money came in.
     FailureReason:
       type: string
-      enum: [SOURCE_ACCOUNT_PASSIVE, TARGET_ACCOUNT_PASSIVE, CURRENCY_MISMATCH, INSUFFICIENT_FUNDS]
+      enum:
+        [
+          SOURCE_ACCOUNT_PASSIVE,
+          TARGET_ACCOUNT_PASSIVE,
+          CURRENCY_MISMATCH,
+          INSUFFICIENT_FUNDS,
+          TIMED_OUT,
+        ]
+      description: '`TIMED_OUT`: the request was stuck in PENDING and the system cancelled it.'
 
     Pagination:
       type: object
@@ -1224,8 +1241,9 @@ components:
       description: |
         A business rule said no. The attempt is saved as FAILED (see its referenceNo),
         and no money was moved. Codes: `SOURCE_ACCOUNT_PASSIVE`, `TARGET_ACCOUNT_PASSIVE`,
-        `CURRENCY_MISMATCH`, `INSUFFICIENT_FUNDS`, and `IDEMPOTENCY_KEY_REUSED`
-        (the same key was sent with a different request; nothing is saved for it).
+        `CURRENCY_MISMATCH`, `INSUFFICIENT_FUNDS`, `TIMED_OUT` (the request was stuck in
+        PENDING and was cancelled), and `IDEMPOTENCY_KEY_REUSED` (the same key was sent with
+        a different request; nothing is saved for it).
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }

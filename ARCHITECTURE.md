@@ -204,9 +204,58 @@ is a few short queries, so the wait is small. For a truly hot account, see "With
    failure rate and its reasons, and staff can look it up.
 
 4. **If the server crashes, or the database goes away, between steps 2 and 3,** nothing has
-   moved and the row stays `PENDING`. A scheduled job could mark old `PENDING` rows as
-   `FAILED`. The partial index is there for that job; I didn't build the job (see
-   "With more time").
+   moved and the row stays `PENDING`. The recovery job below finishes it.
+
+### The recovery job: stuck PENDING → FAILED
+
+Every minute, each API process runs `PendingRecovery.run()`
+(`src/modules/transactions/pending-recovery.ts`). It marks transactions that are still
+`PENDING` after 5 minutes (`PENDING_TIMEOUT_MINUTES`) as `FAILED` with the reason
+`TIMED_OUT`, and writes one audit row per transaction, done by "the system" (no staff
+user).
+
+- **Why `FAILED` is the truth:** `SUCCESS` is written in the same DB transaction as the
+  balances and the ledger. So a row that is still `PENDING` never had its money moved:
+  that DB transaction either never committed, or hasn't yet.
+- **A slow request, not a dead one:** a request may still be waiting for its locks when it
+  gets cancelled. Then its `markSuccess` (`WHERE status = 'PENDING'`) finds the row
+  `FAILED`, changes nothing and throws. Everything it did is rolled back, and it answers
+  `422 TIMED_OUT`, the same answer a retry with that key gets. A test holds an account
+  lock to make a request wait, cancels it, and checks that no money moved.
+- **The query:** a CTE picks the batch, and the `UPDATE` joins it:
+  `WITH stale AS MATERIALIZED (SELECT id ... WHERE status = 'PENDING' AND created_at <
+now() - 5 minutes ORDER BY created_at LIMIT 100 FOR UPDATE SKIP LOCKED) UPDATE ... FROM
+stale`. The `SELECT` uses the partial index `transactions_pending_idx`, which only holds
+  `PENDING` rows, so it stays tiny however big the table grows. Batches of 100, each its
+  own short DB transaction, until a batch comes back smaller than that.
+- **A bug that breaking the code found:** the first version was
+  `UPDATE ... WHERE id IN (SELECT ... LIMIT 100 FOR UPDATE SKIP LOCKED)`. Making the job
+  stop after its first batch didn't fail any test, and that was the clue. `EXPLAIN` showed
+  that Postgres can run that `IN` as a nested loop that runs the subquery again for every
+  row it compares. Each run skipped the rows the statement had just changed, so it took
+  new ones: one statement with `LIMIT 3` updated 13 rows. Postgres picks that plan only
+  with some table statistics. A CTE that locks rows always runs exactly once. The test now
+  forces the bad plan (`SET LOCAL enable_material = off`, ...) and checks that a batch
+  never goes over its limit. The old query fails it, the CTE passes.
+- **Safe with several API instances:** every instance runs the job, with no coordination.
+  `FOR UPDATE SKIP LOCKED` locks the rows it picks and skips rows someone else holds:
+  another instance's batch, or a request writing its ledger rows right now (the foreign
+  key check locks its transaction row). Each row is cancelled by exactly one runner, and
+  gets exactly one audit row. A test runs two at once and checks exactly that. On top,
+  `WHERE status = 'PENDING'` in both statements means a finished row is never touched, and
+  the trigger from section 4 would refuse it anyway.
+- **In one process, runs never overlap:** `repeatEvery` (`src/shared/repeat.ts`) waits a
+  minute after a run has ended, instead of `setInterval`, which fires on time even while
+  the last run is still going. On shutdown it waits for a run in progress before the
+  database pool closes.
+- **Rejected: an advisory lock** (`pg_try_advisory_xact_lock`), so only one instance runs
+  the job at a time. It would work, but it's a second mechanism on top of the row locks
+  that the job needs anyway, and it stops instances from sharing a big backlog.
+- **Rejected: a separate cron container or `pg_cron`.** It's one more thing to deploy
+  and watch. Inside the API it's a few lines, and it's tested like the rest of the code.
+- **Why 5 minutes:** a normal request takes milliseconds. The limit only has to be longer
+  than any real wait for a lock, and if a request ever waits longer, the result is still
+  correct: it's cancelled and moves nothing.
 
 ## 7. Idempotency-Key
 
@@ -399,7 +448,9 @@ per branch or per account.
 - **Money:** a successful deposit, withdrawal or transfer writes its row in the same
   transaction as the balances and the ledger. A failed one writes it with the `FAILED`
   status. A replay of the same Idempotency-Key writes nothing, because nothing new
-  happened. A request that crashed half-way writes nothing either: it's still `PENDING`.
+  happened. A request that crashed half-way writes nothing until the recovery job cancels
+  it (section 6). That row, `TRANSACTION_TIMED_OUT`, is the only one without a staff user:
+  a CHECK constraint allows a missing actor for that action, and only for it.
 - **Rejected: database triggers on every table.** They would log rows, not actions: one
   transfer changes two accounts, a transaction and two ledger entries, which would be
   five rows nobody can read as "Deniz sent ₺250". They would also need the user id passed
@@ -509,19 +560,20 @@ protection on purpose, ran the tests, and put it back:
 
 ## With more time
 
-1. **A recovery job** that marks old `PENDING` transactions as `FAILED`.
-2. **A cash/clearing account**, so every movement has two sides and the whole ledger adds
+1. **A cash/clearing account**, so every movement has two sides and the whole ledger adds
    up to zero.
-3. **A staff admin screen:** add users, change roles, deactivate, all audit-logged; and
+2. **A staff admin screen:** add users, change roles, deactivate, all audit-logged; and
    log-ins and failed log-ins in the audit log.
-4. **An outbox table** written in the same transaction, so other services (notifications,
+3. **An outbox table** written in the same transaction, so other services (notifications,
    fraud checks) get every money event exactly once.
-5. **Rate limiting per user** on the money routes, with the counts in a shared store.
-6. **Keyset pagination and a CSV export** for long histories and reports.
-7. **Monthly partitions** for `ledger_entries` and `transactions` when they grow into the
+4. **Rate limiting per user** on the money routes, with the counts in a shared store.
+5. **Keyset pagination and a CSV export** for long histories and reports.
+6. **Monthly partitions** for `ledger_entries` and `transactions` when they grow into the
    hundreds of millions of rows. Old partitions could also be archived.
-8. **A `pg_trgm` index** for the account and customer search.
-9. **Migrations as their own deploy step** in CI, instead of on container start. That
+7. **A `pg_trgm` index** for the account and customer search.
+8. **Migrations as their own deploy step** in CI, instead of on container start. That
    matters once there's more than one API instance.
-10. **For one extremely busy account:** a queue per account, or splitting its balance into
-    sub-accounts, so requests don't all wait on one row lock.
+9. **For one extremely busy account:** a queue per account, or splitting its balance into
+   sub-accounts, so requests don't all wait on one row lock.
+10. **An alert when the recovery job cancels anything.** It logs a warning now; a stuck
+    request means something crashed, and someone should look.

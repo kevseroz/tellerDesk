@@ -101,13 +101,53 @@ export class TransactionRepository {
 
   // Part of the money-moving DB transaction: SUCCESS is committed together
   // with the balances and ledger entries, or not at all.
-  async markSuccess(trx: Knex.Transaction, id: string): Promise<Transaction> {
+  // undefined when the row is no longer PENDING: the recovery job cancelled it while this
+  // request was waiting for its locks.
+  async markSuccess(trx: Knex.Transaction, id: string): Promise<Transaction | undefined> {
     const [row] = await trx<TransactionRow>('transactions')
       .where({ id, status: 'PENDING' })
       .update({ status: 'SUCCESS', completed_at: trx.fn.now() })
       .returning('*');
 
-    return toTransaction(row);
+    return row && toTransaction(row);
+  }
+
+  // The recovery job: marks the oldest transactions that are still PENDING after
+  // `olderThanMinutes` as FAILED (TIMED_OUT), at most `limit` of them, and returns them.
+  // The SELECT uses the partial index transactions_pending_idx, which holds only PENDING
+  // rows, so it stays small however big the table grows.
+  //
+  // FOR UPDATE SKIP LOCKED: a row that another DB transaction has locked is skipped, not
+  // waited for. That other transaction is another API instance running this same job (it
+  // takes those rows), or a request that is writing its ledger rows right now (the
+  // foreign key check locks the transaction row). Each row is taken by exactly one runner.
+  //
+  // A CTE, not "WHERE id IN (SELECT ... LIMIT ...)". With IN, EXPLAIN showed a nested
+  // loop that ran the subquery again for every row it compared, so one statement with
+  // LIMIT 3 updated 13 rows. A CTE that locks rows is run exactly once (Postgres never
+  // inlines it); MATERIALIZED only says so here. A test checks that the limit holds.
+  async failStalePending(
+    trx: Knex.Transaction,
+    olderThanMinutes: number,
+    limit: number,
+  ): Promise<Transaction[]> {
+    const result = await trx.raw<{ rows: TransactionRow[] }>(
+      `WITH stale AS MATERIALIZED (
+         SELECT id FROM transactions
+         WHERE status = 'PENDING' AND created_at < now() - make_interval(mins => ?)
+         ORDER BY created_at
+         LIMIT ?
+         FOR UPDATE SKIP LOCKED
+       )
+       UPDATE transactions t
+       SET status = 'FAILED', failure_reason = 'TIMED_OUT', completed_at = now()
+       FROM stale
+       WHERE t.id = stale.id AND t.status = 'PENDING'
+       RETURNING t.*`,
+      [olderThanMinutes, limit],
+    );
+
+    return result.rows.map(toTransaction);
   }
 
   // "WHERE status = 'PENDING'": only an unfinished transaction can fail.

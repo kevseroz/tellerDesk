@@ -12,6 +12,9 @@ export const FAILURE_MESSAGES = {
   TARGET_ACCOUNT_PASSIVE: 'Target account is passive and cannot receive money',
   CURRENCY_MISMATCH: 'Source and target accounts have different currencies',
   INSUFFICIENT_FUNDS: 'Account balance is not enough',
+  // Not a rule below: set by the recovery job (pending-recovery.ts) on a transaction that
+  // stayed PENDING too long. No money was moved; the request can be sent again.
+  TIMED_OUT: 'The request did not finish in time and was cancelled. No money was moved',
 } as const;
 
 export type FailureReason = keyof typeof FAILURE_MESSAGES;

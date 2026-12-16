@@ -10,7 +10,10 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   DEPOSIT: 'Deposit',
   WITHDRAWAL: 'Withdrawal',
   TRANSFER: 'Transfer',
+  TRANSACTION_TIMED_OUT: 'Stuck request cancelled',
 };
+
+const MONEY_WORDS = { DEPOSIT: 'deposit', WITHDRAWAL: 'withdrawal', TRANSFER: 'transfer' };
 
 const FIELD_LABELS = { fullName: 'Name', email: 'Email', phone: 'Phone' } as const;
 
@@ -67,6 +70,16 @@ export function describeEntry(entry: AuditEntry): EntryDescription {
         note: details.from === details.to ? 'It already was' : undefined,
       };
 
+    // The system cancelled a request that was stuck in PENDING (the recovery job).
+    case 'TRANSACTION_TIMED_OUT':
+      return {
+        title: `Cancelled a stuck ${details.type ? MONEY_WORDS[details.type] : 'request'}`,
+        subject: moneySubject(entry),
+        link: `/accounts/${details.sourceAccountId ?? details.targetAccountId}`,
+        note: `Still pending after ${details.timeoutMinutes} minutes. No money moved.`,
+        failed: true,
+      };
+
     case 'DEPOSIT':
     case 'WITHDRAWAL':
     case 'TRANSFER': {
@@ -75,7 +88,7 @@ export function describeEntry(entry: AuditEntry): EntryDescription {
       const accountId = details.sourceAccountId ?? details.targetAccountId;
       return {
         title: ACTION_LABELS[entry.action],
-        subject: `${formatMoney(details.amount ?? '0', details.currency ?? 'TRY')} · ${details.referenceNo}`,
+        subject: moneySubject(entry),
         link: `/accounts/${accountId}`,
         note:
           failed && details.failureReason
@@ -85,4 +98,9 @@ export function describeEntry(entry: AuditEntry): EntryDescription {
       };
     }
   }
+}
+
+// "₺250.00 · TRX-20261215-00000007"
+function moneySubject({ details }: AuditEntry): string {
+  return `${formatMoney(details.amount ?? '0', details.currency ?? 'TRY')} · ${details.referenceNo}`;
 }

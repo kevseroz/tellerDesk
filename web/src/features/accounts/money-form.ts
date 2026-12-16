@@ -94,6 +94,10 @@ export function errorsFromApi(error: unknown, action: MoneyAction): MoneyFormErr
           : { form: "This account is passive, so it can't receive money." };
       case 'CURRENCY_MISMATCH':
         return { targetNumber: 'Money can only go to an account in the same currency.' };
+      case 'TIMED_OUT':
+        return {
+          form: "This didn't finish in time and was cancelled. No money moved: you can send it again.",
+        };
     }
     // A 400 with per-field details (the API's names -> this form's names).
     const fields = fieldErrorsFrom(error);

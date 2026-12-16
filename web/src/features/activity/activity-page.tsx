@@ -203,8 +203,8 @@ function ActivityTable({ entries }: { entries: AuditEntry[] }) {
                   <span className="block sm:ml-1.5 sm:inline">{formatTime(entry.createdAt)}</span>
                 </td>
                 <td className="hidden px-4 py-3 whitespace-nowrap md:table-cell">
-                  {entry.actor.fullName}
-                  <span className="block text-xs text-muted">{roleLabel(entry.actor.role)}</span>
+                  {actorName(entry)}
+                  <span className="block text-xs text-muted">{actorRole(entry)}</span>
                 </td>
                 <td className="w-full max-w-0 px-4 py-3">
                   <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -227,7 +227,7 @@ function ActivityTable({ entries }: { entries: AuditEntry[] }) {
                     <p className="text-xs break-words text-muted">{described.note}</p>
                   )}
                   {/* The Staff column is hidden on small screens: say who here instead. */}
-                  <p className="text-xs text-muted md:hidden">By {entry.actor.fullName}</p>
+                  <p className="text-xs text-muted md:hidden">By {actorName(entry)}</p>
                 </td>
               </tr>
             );
@@ -238,8 +238,14 @@ function ActivityTable({ entries }: { entries: AuditEntry[] }) {
   );
 }
 
-function roleLabel(role: AuditEntry['actor']['role']): string {
-  return role === 'ADMIN' ? 'Admin' : 'Teller';
+// No actor = the system did it (it cancelled a stuck request).
+function actorName({ actor }: AuditEntry): string {
+  return actor ? actor.fullName : 'System';
+}
+
+function actorRole({ actor }: AuditEntry): string {
+  if (!actor) return 'Automatic';
+  return actor.role === 'ADMIN' ? 'Admin' : 'Teller';
 }
 
 type SelectProps = ComponentProps<'select'> & { label: string };

@@ -19,6 +19,7 @@ import { ReportController } from './modules/reports/report.controller';
 import { ReportRepository } from './modules/reports/report.repository';
 import { ReportService } from './modules/reports/report.service';
 import { LedgerRepository } from './modules/transactions/ledger.repository';
+import { PendingRecovery } from './modules/transactions/pending-recovery';
 import { TransactionController } from './modules/transactions/transaction.controller';
 import { TransactionRepository } from './modules/transactions/transaction.repository';
 import { TransactionService } from './modules/transactions/transaction.service';
@@ -63,4 +64,11 @@ export function createContainer(db: Knex, { cookieSecure }: { cookieSecure: bool
     reportController: new ReportController(reportService),
     auditController: new AuditController(auditService),
   };
+}
+
+// The background job that cancels stuck PENDING transactions. Not part of the app (the
+// tests build the app without timers); server.ts schedules it.
+export function createPendingRecovery(db: Knex, { timeoutMinutes }: { timeoutMinutes: number }) {
+  const auditService = new AuditService(new AuditRepository(db));
+  return new PendingRecovery(db, new TransactionRepository(db), auditService, timeoutMinutes);
 }

@@ -11,6 +11,8 @@ export const AUDIT_ACTIONS = [
   'DEPOSIT',
   'WITHDRAWAL',
   'TRANSFER',
+  // By the system, not a person: the recovery job cancelled a stuck PENDING transaction.
+  'TRANSACTION_TIMED_OUT',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

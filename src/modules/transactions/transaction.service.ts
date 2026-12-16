@@ -183,6 +183,12 @@ export class TransactionService {
 
     // d. SUCCESS and the audit row are committed together with c, or not at all.
     const completed = await this.transactions.markSuccess(trx, transaction.id);
+    if (!completed) {
+      // The recovery job cancelled this transaction while it waited for its locks: it was
+      // PENDING for too long. Throwing rolls back c, so no money moves, and the answer is
+      // the same 422 a retry with this key would get.
+      throw failedTransactionError('TIMED_OUT', transaction.referenceNo);
+    }
     await this.audit.record(trx, auditEntryFor(completed, actorId));
     return completed;
   }
@@ -295,15 +301,20 @@ function auditEntryFor(transaction: Transaction, actorId: string): NewAuditEntry
     action: transaction.type,
     entityType: 'TRANSACTION',
     entityId: transaction.id,
-    details: {
-      referenceNo: transaction.referenceNo,
-      status: transaction.status,
-      failureReason: transaction.failureReason,
-      amount: transaction.amount,
-      currency: transaction.currency,
-      sourceAccountId: transaction.sourceAccountId,
-      targetAccountId: transaction.targetAccountId,
-    },
+    details: moneyAuditDetails(transaction),
+  };
+}
+
+// What the audit log keeps about a money request. Also used by the recovery job.
+export function moneyAuditDetails(transaction: Transaction) {
+  return {
+    referenceNo: transaction.referenceNo,
+    status: transaction.status,
+    failureReason: transaction.failureReason,
+    amount: transaction.amount,
+    currency: transaction.currency,
+    sourceAccountId: transaction.sourceAccountId,
+    targetAccountId: transaction.targetAccountId,
   };
 }
 

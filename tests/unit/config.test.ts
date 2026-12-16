@@ -14,6 +14,7 @@ describe('loadConfig', () => {
       port: 3000,
       databaseUrl: 'postgres://tellerdesk:tellerdesk@localhost:5432/tellerdesk',
       cookieSecure: true,
+      pendingTimeoutMinutes: 5,
       logLevel: 'info',
     });
   });
@@ -41,6 +42,19 @@ describe('loadConfig', () => {
 
   it('fails when COOKIE_SECURE is not a yes/no value', () => {
     expect(() => loadConfig({ ...validEnv, COOKIE_SECURE: 'maybe' })).toThrow(/COOKIE_SECURE/);
+  });
+
+  it('cancels stuck PENDING money requests after 5 minutes, unless told otherwise', () => {
+    expect(loadConfig(validEnv).pendingTimeoutMinutes).toBe(5);
+    expect(loadConfig({ ...validEnv, PENDING_TIMEOUT_MINUTES: '15' }).pendingTimeoutMinutes).toBe(
+      15,
+    );
+  });
+
+  it('fails when PENDING_TIMEOUT_MINUTES is below 1 minute', () => {
+    expect(() => loadConfig({ ...validEnv, PENDING_TIMEOUT_MINUTES: '0' })).toThrow(
+      /PENDING_TIMEOUT_MINUTES/,
+    );
   });
 
   it('serves no web UI unless WEB_DIR is set', () => {
