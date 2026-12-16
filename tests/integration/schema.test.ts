@@ -215,3 +215,72 @@ describe('ledger_entries', () => {
     );
   });
 });
+
+describe('audit_log', () => {
+  // A staff user of its own, so the delete test below only touches this test's rows.
+  async function createAuditRow() {
+    const [user] = await db('staff_users')
+      .insert({
+        email: `${randomUUID()}@test.com`,
+        full_name: 'Audited User',
+        role: 'TELLER',
+        password_hash: 'not-a-real-hash',
+      })
+      .returning('id');
+    const [row] = await db('audit_log')
+      .insert({
+        actor_id: user.id,
+        action: 'CUSTOMER_CREATED',
+        entity_type: 'CUSTOMER',
+        entity_id: randomUUID(),
+      })
+      .returning('*');
+
+    return row;
+  }
+
+  it('cannot be updated', async () => {
+    const row = await createAuditRow();
+
+    await expect(
+      db('audit_log').where({ id: row.id }).update({ action: 'CUSTOMER_UPDATED' }),
+    ).rejects.toThrow(/UPDATE on audit_log is not allowed/);
+  });
+
+  it('cannot be deleted', async () => {
+    const row = await createAuditRow();
+
+    await expect(db('audit_log').where({ id: row.id }).delete()).rejects.toThrow(
+      /DELETE on audit_log is not allowed/,
+    );
+  });
+
+  it('cannot be truncated', async () => {
+    await createAuditRow();
+
+    await expect(db.raw('TRUNCATE audit_log')).rejects.toThrow(
+      /TRUNCATE on audit_log is not allowed/,
+    );
+  });
+
+  it('keeps the staff user it names: a user with audit rows cannot be deleted', async () => {
+    const row = await createAuditRow();
+
+    await expect(db('staff_users').where({ id: row.actor_id }).delete()).rejects.toMatchObject({
+      constraint: 'audit_log_actor_id_fkey',
+    });
+  });
+
+  it('rejects an unknown kind of record', async () => {
+    const row = await createAuditRow();
+
+    await expect(
+      db('audit_log').insert({
+        actor_id: row.actor_id,
+        action: 'CUSTOMER_CREATED',
+        entity_type: 'SOMETHING_ELSE',
+        entity_id: randomUUID(),
+      }),
+    ).rejects.toMatchObject({ constraint: 'audit_log_entity_type_valid' });
+  });
+});

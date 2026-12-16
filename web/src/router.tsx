@@ -1,5 +1,6 @@
 import { createBrowserRouter, Navigate, type RouteObject } from 'react-router';
 import { AppLayout } from './components/app-layout';
+import { ActivityPage } from './features/activity/activity-page';
 import { RequireLogin } from './features/auth/require-login';
 import { AccountRedirect } from './features/accounts/account-redirect';
 import { CustomerDetailPage } from './features/customers/customer-detail-page';
@@ -48,6 +49,8 @@ export const routes: RouteObject[] = [
                 Component: module.ReportsPage,
               })),
           },
+          // Admins only: the audit log. A teller who opens the URL is told so.
+          { path: 'activity', element: <ActivityPage /> },
           { path: '*', element: <NotFoundPage /> },
         ],
       },

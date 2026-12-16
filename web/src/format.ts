@@ -1,3 +1,5 @@
+import type { FailureReason } from './api/types';
+
 // How dates and numbers look everywhere in the app (one place, so they always match).
 // The API sends UTC timestamps; they're shown in the user's own time zone.
 
@@ -89,6 +91,14 @@ export const CURRENCY_NAMES: Record<string, string> = {
   TRY: 'Turkish lira',
   USD: 'US dollar',
   EUR: 'Euro',
+};
+
+// Why a money request failed, in words (the API sends the code). Reports and Activity.
+export const FAILURE_REASON_LABELS: Record<FailureReason, string> = {
+  INSUFFICIENT_FUNDS: 'Not enough balance',
+  SOURCE_ACCOUNT_PASSIVE: 'Sending account was passive',
+  TARGET_ACCOUNT_PASSIVE: 'Receiving account was passive',
+  CURRENCY_MISMATCH: 'Different currencies',
 };
 
 // "1 deposit", "3 deposits": English only needs an "s" for the words used here.

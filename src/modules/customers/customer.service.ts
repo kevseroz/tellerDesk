@@ -1,6 +1,8 @@
+import type { Knex } from 'knex';
 import { isUniqueViolation } from '../../db/errors';
 import { ConflictError, NotFoundError } from '../../shared/errors';
 import type { Page } from '../../shared/pagination';
+import type { AuditService } from '../audit/audit.service';
 import type { Customer, CustomerRepository } from './customer.repository';
 import type {
   CreateCustomerInput,
@@ -10,11 +12,27 @@ import type {
 
 // Business rules for customers. Knows nothing about HTTP (no req/res, no status codes).
 export class CustomerService {
-  constructor(private readonly customers: CustomerRepository) {}
+  constructor(
+    private readonly db: Knex, // the service decides where a DB transaction starts and ends
+    private readonly customers: CustomerRepository,
+    private readonly audit: AuditService,
+  ) {}
 
-  async create(input: CreateCustomerInput): Promise<Customer> {
+  // actorId = the logged-in staff user, for the audit log.
+  async create(input: CreateCustomerInput, actorId: string): Promise<Customer> {
     try {
-      return await this.customers.create(input);
+      // The customer and its audit row are saved together, or not at all.
+      return await this.db.transaction(async (trx) => {
+        const customer = await this.customers.create(trx, input);
+        await this.audit.record(trx, {
+          actorId,
+          action: 'CUSTOMER_CREATED',
+          entityType: 'CUSTOMER',
+          entityId: customer.id,
+          details: { fullName: customer.fullName, email: customer.email },
+        });
+        return customer;
+      });
     } catch (error) {
       throw toDuplicateEmailError(error, input.email);
     }
@@ -28,23 +46,43 @@ export class CustomerService {
     return customer;
   }
 
-  async update(id: string, changes: UpdateCustomerInput): Promise<Customer> {
-    let customer: Customer | undefined;
+  async update(id: string, changes: UpdateCustomerInput, actorId: string): Promise<Customer> {
     try {
-      customer = await this.customers.update(id, changes);
+      return await this.db.transaction(async (trx) => {
+        const before = await this.customers.lockById(trx, id);
+        if (!before) {
+          throw new NotFoundError('Customer', id);
+        }
+        const after = await this.customers.update(trx, id, changes);
+        await this.audit.record(trx, {
+          actorId,
+          action: 'CUSTOMER_UPDATED',
+          entityType: 'CUSTOMER',
+          entityId: id,
+          details: { fullName: after.fullName, changes: changedFields(before, after) },
+        });
+        return after;
+      });
     } catch (error) {
       throw toDuplicateEmailError(error, changes.email);
     }
-
-    if (!customer) {
-      throw new NotFoundError('Customer', id);
-    }
-    return customer;
   }
 
   async list(query: ListCustomersQuery): Promise<Page<Customer>> {
     return this.customers.list(query);
   }
+}
+
+// What really changed, as { email: { from: 'old@x.com', to: 'new@x.com' } }.
+// A field that was sent with the same value is left out.
+function changedFields(before: Customer, after: Customer) {
+  const changes: Record<string, { from: string | null; to: string | null }> = {};
+  for (const field of ['fullName', 'email', 'phone'] as const) {
+    if (before[field] !== after[field]) {
+      changes[field] = { from: before[field], to: after[field] };
+    }
+  }
+  return changes;
 }
 
 // "Is this email free?" is NOT checked with a SELECT before the INSERT: two requests

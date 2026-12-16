@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router';
 import { describe, expect, it } from 'vitest';
-import type { Account, HistoryEntry } from '../../api/types';
+import type { Account, HistoryEntry, StaffUser } from '../../api/types';
 import { Toaster } from '../../components/toaster';
 import { mockApi, renderWithProviders, sentBodies } from '../../test-utils';
 import { CustomerDetailPage } from '../customers/customer-detail-page';
@@ -41,12 +41,19 @@ function entry(n: number, extra: Partial<HistoryEntry> = {}): HistoryEntry {
   };
 }
 
-// A fake API for the customer page with one account. Returns the fetch mock to look at
-// the requests.
-function fakeApi({ entries = [entry(1)], account = baseAccount } = {}) {
+// A fake API for the customer page with one account, seen by a teller unless `role` says
+// otherwise. Returns the fetch mock to look at the requests.
+function fakeApi({
+  entries = [entry(1)],
+  account = baseAccount,
+  role = 'TELLER' as StaffUser['role'],
+} = {}) {
   let current = account;
   return mockApi((method, url) => {
     const path = url.pathname;
+    if (path === '/api/auth/me') {
+      return { body: { id: 'staff-1', email: 's@b.co', fullName: 'Staff', role } };
+    }
     if (method === 'PATCH') {
       current = { ...current, status: current.status === 'ACTIVE' ? 'PASSIVE' : 'ACTIVE' };
       return { body: current };
@@ -240,8 +247,8 @@ describe('AccountPanel on the customer page', () => {
     await waitFor(() => expect(historyQueries(fetchMock).at(-1)).toContain('minAmount=100.5'));
   });
 
-  it('makes the account passive and back', async () => {
-    const fetchMock = fakeApi();
+  it('lets an admin make the account passive and back', async () => {
+    const fetchMock = fakeApi({ role: 'ADMIN' });
     renderPage();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Make passive' }));
@@ -255,6 +262,14 @@ describe('AccountPanel on the customer page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Make active' }));
     expect(await screen.findByText('Account is active again')).toBeTruthy();
     expect(screen.queryByText('This account is passive.')).toBeNull();
+  });
+
+  it('shows no status switch to a teller, and says who can change it', async () => {
+    fakeApi({ account: { ...baseAccount, status: 'PASSIVE' } });
+    renderPage();
+
+    expect(await screen.findByText(/Only an admin can do that/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Make active' })).toBeNull();
   });
 
   it('shows "No movements yet" for a new account', async () => {

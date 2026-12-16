@@ -13,6 +13,16 @@ info:
     Requests that change data (`POST`, `PATCH`) are refused with 403 when the browser says
     another website sent them (CSRF protection).
 
+    **Roles:** a `TELLER` works with customers, accounts and money (deposit, withdraw,
+    transfer), and sees history and reports. An `ADMIN` can do all of that, and also make
+    an account passive or active again and read the audit log. A route that needs a role
+    says so; anything else is open to every logged-in user. Not logged in = 401, logged in
+    but not allowed = 403 `FORBIDDEN`.
+
+    **Audit log:** every change (a customer added or edited, an account opened or its
+    status changed, every finished money request) writes one row: who, what, when and on
+    which record. It is saved in the same database transaction as the change itself.
+
     **Money** is always a string with 2 decimals, e.g. `"100.50"`, never a JSON number
     (a float could lose precision). Amounts are grouped by currency and never added
     across currencies.
@@ -29,6 +39,7 @@ info:
     |---|---|
     | 400 `VALIDATION_ERROR` | The request is wrong (missing field, bad format). `details` lists each problem. |
     | 401 `UNAUTHORIZED` | Not logged in, or the session has ended. |
+    | 403 `FORBIDDEN` | Logged in, but this user's role may not do it. |
     | 403 `CROSS_ORIGIN_REQUEST` | A change sent from another website. |
     | 404 `NOT_FOUND` | The customer, account, transaction or route does not exist. |
     | 409 | Clashes with existing data, e.g. `EMAIL_ALREADY_EXISTS`. |
@@ -56,6 +67,8 @@ tags:
       Sending the same request again with the same key never moves the money twice.
   - name: History
   - name: Reports
+  - name: Audit
+    description: Admins only.
   - name: Health
 
 paths:
@@ -154,6 +167,28 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/StaffUser' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/staff-users:
+    get:
+      tags: [Audit]
+      summary: All staff users
+      description: |
+        **Admins only.** Everyone who can appear in the audit log, by name. Deactivated users
+        are included: their actions are still in the log.
+      responses:
+        '200':
+          description: The staff users.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/StaffMember' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
 
   # ---------------------------------------------------------------- Customers
   /api/customers:
@@ -364,7 +399,9 @@ paths:
     patch:
       tags: [Accounts]
       summary: Make an account active or passive
-      description: A PASSIVE account can still be viewed, but cannot send or receive money.
+      description: |
+        **Admins only.** A PASSIVE account can still be viewed, but cannot send or receive
+        money.
       requestBody:
         required: true
         content:
@@ -382,6 +419,7 @@ paths:
               schema: { $ref: '#/components/schemas/Account' }
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   # ---------------------------------------------------------------- Transactions
@@ -696,6 +734,43 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  # ---------------------------------------------------------------- Audit
+  /api/audit-log:
+    get:
+      tags: [Audit]
+      summary: Who did what, and when
+      description: |
+        **Admins only.** Newest first. Rows are only ever added: the database refuses to
+        change or delete them.
+      parameters:
+        - name: actorId
+          in: query
+          description: Only this staff user's actions.
+          schema: { type: string, format: uuid }
+        - name: action
+          in: query
+          schema: { $ref: '#/components/schemas/AuditAction' }
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of the log.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, pagination]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/AuditEntry' }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
 components:
   securitySchemes:
     SessionCookie:
@@ -765,6 +840,61 @@ components:
         email: { type: string }
         fullName: { type: string }
         role: { type: string, enum: [TELLER, ADMIN] }
+
+    StaffMember:
+      type: object
+      required: [id, email, fullName, role, isActive]
+      additionalProperties: false # same reason as StaffUser
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        fullName: { type: string }
+        role: { type: string, enum: [TELLER, ADMIN] }
+        isActive: { type: boolean }
+
+    AuditAction:
+      type: string
+      enum:
+        - CUSTOMER_CREATED
+        - CUSTOMER_UPDATED
+        - ACCOUNT_OPENED
+        - ACCOUNT_STATUS_CHANGED
+        - DEPOSIT
+        - WITHDRAWAL
+        - TRANSFER
+
+    AuditEntry:
+      type: object
+      required: [id, action, entityType, entityId, details, createdAt, actor]
+      properties:
+        id: { type: string, examples: ['42'] }
+        action: { $ref: '#/components/schemas/AuditAction' }
+        entityType: { type: string, enum: [CUSTOMER, ACCOUNT, TRANSACTION] }
+        entityId:
+          type: string
+          format: uuid
+          description: The customer, account or transaction the action was on.
+        details:
+          type: object
+          description: |
+            What happened, as it was at that moment. Depends on the action:
+            - `CUSTOMER_CREATED`: `fullName`, `email`
+            - `CUSTOMER_UPDATED`: `fullName`, and `changes` like `{ "email": { "from": "…", "to": "…" } }`
+            - `ACCOUNT_OPENED`: `accountNumber`, `currency`, `customerId`, `customerName`
+            - `ACCOUNT_STATUS_CHANGED`: `accountNumber`, `from`, `to`
+            - `DEPOSIT`, `WITHDRAWAL`, `TRANSFER`: `referenceNo`, `status` (`SUCCESS` or
+              `FAILED`), `failureReason`, `amount`, `currency`, `sourceAccountId`, `targetAccountId`
+          examples:
+            - { accountNumber: '1000000042', from: ACTIVE, to: PASSIVE }
+        createdAt: { type: string, format: date-time }
+        actor:
+          type: object
+          required: [id, fullName, email, role]
+          properties:
+            id: { type: string, format: uuid }
+            fullName: { type: string }
+            email: { type: string }
+            role: { type: string, enum: [TELLER, ADMIN] }
 
     Money:
       type: string
@@ -1038,6 +1168,15 @@ components:
             error:
               code: UNAUTHORIZED
               message: You are not logged in, or your session has ended
+    Forbidden:
+      description: Logged in, but this user's role may not do it.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            error:
+              code: FORBIDDEN
+              message: Your role is not allowed to do this. Ask an admin.
     NotFound:
       description: Not found.
       content:

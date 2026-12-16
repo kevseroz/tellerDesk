@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { requireRole } from '../auth/require-role';
 import type { AccountController } from './account.controller';
 
 export function accountRoutes(controller: AccountController): Router {
@@ -13,7 +14,8 @@ export function accountRoutes(controller: AccountController): Router {
   router.get('/accounts', controller.search);
   router.get('/accounts/by-number/:accountNumber', controller.getByNumber);
   router.get('/accounts/:id', controller.getById);
-  router.patch('/accounts/:id/status', controller.updateStatus);
+  // Making an account passive or active again: admins only.
+  router.patch('/accounts/:id/status', requireRole('ADMIN'), controller.updateStatus);
 
   return router;
 }

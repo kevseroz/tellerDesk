@@ -15,6 +15,8 @@ what it costs. How to run it is in the [README](README.md).
   unique keys. A bug in the code can't break them.
 - A retried request with the same **Idempotency-Key** never moves money twice.
 - Reports are calculated **in SQL**, so Node only receives the result rows.
+- Every change writes one **audit row** (who, what, when, on which record) in the **same
+  transaction** as the change. The audit log is append-only, like the ledger.
 
 ## 1. Layers, one folder per feature
 
@@ -354,6 +356,62 @@ per branch or per account.
 - `/health`, `/docs` and the login itself are public. `/health` also pings the database,
   so Docker can mark the container unhealthy.
 
+**Roles: checked in one middleware**
+
+- Two roles. A **TELLER** works with customers, accounts and money, and sees history and
+  reports. An **ADMIN** can do all of that, and also make an account passive or active
+  again and read the audit log.
+- **One place:** `requireRole('ADMIN')` (`src/modules/auth/require-role.ts`), put on the
+  route it protects: `router.patch('/accounts/:id/status', requireRole('ADMIN'), ...)`.
+  Reading the routes file shows who may call what. Every other `/api` route is open to any
+  logged-in user. `401` = not logged in, `403 FORBIDDEN` = logged in but not allowed.
+- **Rejected: checks inside the services.** Every service call would then need the user's
+  role, and the rules would be spread over many files. A rule that depends on the data
+  (say, "only accounts of your own branch") would have to go in the service, but there's
+  none yet.
+- **Two roles where ADMIN is TELLER plus a little** don't need a permissions table. That
+  would come with a third role whose rights don't simply contain another's.
+- **The web app hides** what a teller can't use: the Activity link and the status switch.
+  That's for a clean screen, not for safety: the API refuses the request either way.
+
+**Audit log: who did what, in the same transaction**
+
+- `audit_log` gets one row per change:
+  - a customer added or edited;
+  - an account opened, or its status changed;
+  - every finished money request, `SUCCESS` or `FAILED`.
+
+  Each row has the staff user, the action, the record (type and id), a time and `details`
+  (JSONB).
+
+- **Written in the same DB transaction as the change**, through the caller's `trx`. If
+  the change is rolled back, so is its row. A change can't be saved without its row:
+  a test points the row at a staff user that doesn't exist, so the insert fails, and
+  checks that the customer, or the deposit, is then not saved either.
+- **`details` is a snapshot** of that moment: the old and new status, the old and new email
+  (read with a row lock, so another request can't change the "before" in between), the
+  amount and outcome of a transfer. A customer renamed later still shows the old name in
+  old rows, as it was.
+- **Append-only, enforced by the database:** the same trigger function as the ledger
+  rejects `UPDATE`, `DELETE` and `TRUNCATE`. The reference to `staff_users` stops a staff
+  user with audit rows from being deleted. Staff are deactivated instead, so the log can
+  always say who.
+- **Money:** a successful deposit, withdrawal or transfer writes its row in the same
+  transaction as the balances and the ledger. A failed one writes it with the `FAILED`
+  status. A replay of the same Idempotency-Key writes nothing, because nothing new
+  happened. A request that crashed half-way writes nothing either: it's still `PENDING`.
+- **Rejected: database triggers on every table.** They would log rows, not actions: one
+  transfer changes two accounts, a transaction and two ledger entries, which would be
+  five rows nobody can read as "Deniz sent ₺250". They would also need the user id passed
+  into the session (`SET LOCAL`) on every transaction. The services know the action and
+  the user, so they write it.
+- **Rejected: passing the user around invisibly** (`AsyncLocalStorage`). The controller
+  passes `staffIdOf(req)` to the service as a normal argument, so every signature shows it
+  needs one.
+- **The Activity page** (admins) lists the log newest first, with filters for staff
+  member, action and dates, and pages. Two indexes serve it: by time, and by staff user
+  then time.
+
 **Errors:** services throw typed errors (`NotFoundError`, `BusinessRuleError` ...). One
 middleware turns them into `{ error: { code, message, details } }` with the right status.
 Anything unexpected becomes a `500` without internal details.
@@ -407,6 +465,8 @@ protection on purpose, ran the tests, and put it back:
   - TanStack Query handles server state: caching, loading and error states, and keeping
     the previous page visible while the next one loads.
   - Recharts draws the charts.
+- **Activity** (admins only) shows the audit log in words ("Made an account passive",
+  "Transfer ₺250.00 · Failed: Not enough balance"), each with a link to the record.
 - **Login:** the app never sees the session cookie (it's httpOnly). It asks
   `GET /api/auth/me` who is logged in. A `401` from any request means the session ended,
   so the app shows the login page and then goes back to the page the user was on
@@ -442,14 +502,18 @@ protection on purpose, ran the tests, and put it back:
 - **Account search** uses `ILIKE '%text%'`, which reads every account. It's fine at this
   size, and capped at 10 results.
 - **The activity chart** leaves out days with no transactions instead of drawing them as 0.
+- **Roles are read on every request**, so a changed role works at once. But there's no
+  screen to manage staff yet: users, roles and deactivation are changed in the database.
+- **Logins are not in the audit log.** Only changes are. Failed logins are only counted
+  for the rate limit, not kept.
 
 ## With more time
 
 1. **A recovery job** that marks old `PENDING` transactions as `FAILED`.
 2. **A cash/clearing account**, so every movement has two sides and the whole ledger adds
    up to zero.
-3. **Roles and an audit log:** who can make an account passive, and a record of who did
-   what.
+3. **A staff admin screen:** add users, change roles, deactivate, all audit-logged; and
+   log-ins and failed log-ins in the audit log.
 4. **An outbox table** written in the same transaction, so other services (notifications,
    fraud checks) get every money event exactly once.
 5. **Rate limiting per user** on the money routes, with the counts in a shared store.

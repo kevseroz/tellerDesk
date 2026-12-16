@@ -1,21 +1,14 @@
 import type { useStatusReport } from '../../api/reports';
-import type { FailureReason, TransactionType } from '../../api/types';
+import type { TransactionType } from '../../api/types';
 import { ErrorState } from '../../components/error-state';
 import { AlertIcon } from '../../components/icons';
 import { MintRings } from '../../components/mint-rings';
-import { plural } from '../../format';
+import { FAILURE_REASON_LABELS, plural } from '../../format';
 
 const TYPE_LABELS: Record<TransactionType, string> = {
   DEPOSIT: 'Deposits',
   WITHDRAWAL: 'Withdrawals',
   TRANSFER: 'Transfers',
-};
-
-const REASON_LABELS: Record<FailureReason, string> = {
-  INSUFFICIENT_FUNDS: 'Not enough balance',
-  SOURCE_ACCOUNT_PASSIVE: 'Sending account was passive',
-  TARGET_ACCOUNT_PASSIVE: 'Receiving account was passive',
-  CURRENCY_MISMATCH: 'Different currencies',
 };
 
 const percent = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 1 });
@@ -116,7 +109,7 @@ export function SuccessCard({ status }: { status: ReturnType<typeof useStatusRep
                 <div className="flex items-center justify-between gap-4">
                   <span className="flex items-center gap-2">
                     <AlertIcon className="shrink-0 text-danger" />
-                    {REASON_LABELS[reason]}
+                    {FAILURE_REASON_LABELS[reason]}
                   </span>
                   <span className="font-semibold tabular-nums">{count}</span>
                 </div>

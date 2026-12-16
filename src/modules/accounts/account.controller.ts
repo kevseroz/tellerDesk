@@ -1,4 +1,5 @@
 import type { RequestHandler } from 'express';
+import { staffIdOf } from '../auth/require-login';
 import {
   accountIdParamsSchema,
   accountNumberParamsSchema,
@@ -16,7 +17,7 @@ export class AccountController {
     const { customerId } = customerIdParamsSchema.parse(req.params);
     // The body is optional here (currency defaults to TRY).
     const input = createAccountSchema.parse(req.body ?? {});
-    const account = await this.accounts.create(customerId, input);
+    const account = await this.accounts.create(customerId, input, staffIdOf(req));
     res.status(201).location(`/api/accounts/${account.id}`).json(account);
   };
 
@@ -43,6 +44,6 @@ export class AccountController {
   updateStatus: RequestHandler = async (req, res) => {
     const { id } = accountIdParamsSchema.parse(req.params);
     const { status } = updateAccountStatusSchema.parse(req.body);
-    res.json(await this.accounts.updateStatus(id, status));
+    res.json(await this.accounts.updateStatus(id, status, staffIdOf(req)));
   };
 }

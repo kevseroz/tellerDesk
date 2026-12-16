@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { describe, expect, it } from 'vitest';
@@ -103,5 +103,24 @@ describe('App login flow', () => {
 
     expect(await screen.findByRole('navigation', { name: 'Main' })).toBeTruthy();
     await waitFor(() => expect(currentUrl(router)).toBe('/customers'));
+  });
+
+  it('shows the Activity link to admins only', async () => {
+    const ADMIN: StaffUser = { ...TELLER, fullName: 'Selin Arslan', role: 'ADMIN' };
+    let me = TELLER;
+    mockApi((_method, url) =>
+      url.pathname === '/api/auth/me' ? { body: me } : { body: EMPTY_PAGE },
+    );
+
+    renderApp('/customers');
+    const tellerNav = await screen.findByRole('navigation', { name: 'Main' });
+    expect(within(tellerNav).getByRole('link', { name: 'Reports' })).toBeTruthy();
+    expect(within(tellerNav).queryByRole('link', { name: 'Activity' })).toBeNull();
+    cleanup(); // a fresh app (and cache) for the admin
+
+    me = ADMIN;
+    renderApp('/customers');
+    const adminNav = await screen.findByRole('navigation', { name: 'Main' });
+    expect(await within(adminNav).findByRole('link', { name: 'Activity' })).toBeTruthy();
   });
 });

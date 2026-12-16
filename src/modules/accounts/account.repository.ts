@@ -54,8 +54,9 @@ export class AccountRepository {
   constructor(private readonly db: Knex) {}
 
   // account_number, balance (0) and status (ACTIVE) come from the column defaults.
-  async create(customerId: string, currency: Currency): Promise<Account> {
-    const [row] = await this.db<AccountRow>('accounts')
+  // Runs inside the service's DB transaction (trx), together with the audit row.
+  async create(trx: Knex.Transaction, customerId: string, currency: Currency): Promise<Account> {
+    const [row] = await trx<AccountRow>('accounts')
       .insert({ customer_id: customerId, currency })
       .returning('*');
 
@@ -146,13 +147,13 @@ export class AccountRepository {
     await trx<AccountRow>('accounts').where({ id }).update({ balance, updated_at: trx.fn.now() });
   }
 
-  // Returns undefined if no account has this id.
-  async updateStatus(id: string, status: AccountStatus): Promise<Account | undefined> {
-    const [row] = await this.db<AccountRow>('accounts')
+  // Only call this inside the DB transaction that holds the lock on the row.
+  async updateStatus(trx: Knex.Transaction, id: string, status: AccountStatus): Promise<Account> {
+    const [row] = await trx<AccountRow>('accounts')
       .where({ id })
-      .update({ status, updated_at: this.db.fn.now() })
+      .update({ status, updated_at: trx.fn.now() })
       .returning('*');
 
-    return row && toAccount(row);
+    return toAccount(row);
   }
 }

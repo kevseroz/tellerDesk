@@ -1,5 +1,6 @@
 import type { RequestHandler } from 'express';
 import { toPaginatedResponse } from '../../shared/pagination';
+import { staffIdOf } from '../auth/require-login';
 import {
   createCustomerSchema,
   customerIdParamsSchema,
@@ -19,7 +20,7 @@ export class CustomerController {
 
   create: RequestHandler = async (req, res) => {
     const input = createCustomerSchema.parse(req.body);
-    const customer = await this.customers.create(input);
+    const customer = await this.customers.create(input, staffIdOf(req));
     res.status(201).location(`/api/customers/${customer.id}`).json(customer);
   };
 
@@ -37,6 +38,6 @@ export class CustomerController {
   update: RequestHandler = async (req, res) => {
     const { id } = customerIdParamsSchema.parse(req.params);
     const changes = updateCustomerSchema.parse(req.body);
-    res.json(await this.customers.update(id, changes));
+    res.json(await this.customers.update(id, changes, staffIdOf(req)));
   };
 }

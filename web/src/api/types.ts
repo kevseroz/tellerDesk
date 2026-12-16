@@ -8,6 +8,9 @@ export type StaffUser = {
   role: 'TELLER' | 'ADMIN';
 };
 
+// A row of the staff list (GET /api/staff-users, admins only).
+export type StaffMember = StaffUser & { isActive: boolean };
+
 export type Customer = {
   id: string;
   fullName: string;
@@ -134,4 +137,52 @@ export type StatusReport = {
   overall: StatusCounts;
   byType: (StatusCounts & { type: TransactionType })[];
   failureReasons: { reason: FailureReason; count: number }[];
+};
+
+// ---- Audit log (GET /api/audit-log, admins only).
+
+export const AUDIT_ACTIONS = [
+  'CUSTOMER_CREATED',
+  'CUSTOMER_UPDATED',
+  'ACCOUNT_OPENED',
+  'ACCOUNT_STATUS_CHANGED',
+  'DEPOSIT',
+  'WITHDRAWAL',
+  'TRANSFER',
+] as const;
+export type AuditAction = (typeof AUDIT_ACTIONS)[number];
+
+type FieldChange = { from: string | null; to: string | null };
+
+// What each action recorded, as it was at that moment (see AuditEntry in openapi.yaml).
+// Written by the API, so the page trusts these shapes.
+export type AuditDetails = {
+  // customers
+  fullName?: string;
+  email?: string;
+  changes?: Partial<Record<'fullName' | 'email' | 'phone', FieldChange>>;
+  // accounts
+  accountNumber?: string;
+  currency?: Currency;
+  customerId?: string;
+  customerName?: string;
+  from?: AccountStatus;
+  to?: AccountStatus;
+  // money
+  referenceNo?: string;
+  status?: 'SUCCESS' | 'FAILED';
+  failureReason?: FailureReason | null;
+  amount?: string;
+  sourceAccountId?: string | null;
+  targetAccountId?: string | null;
+};
+
+export type AuditEntry = {
+  id: string;
+  action: AuditAction;
+  entityType: 'CUSTOMER' | 'ACCOUNT' | 'TRANSACTION';
+  entityId: string;
+  details: AuditDetails;
+  createdAt: string;
+  actor: StaffUser;
 };

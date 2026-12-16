@@ -13,6 +13,10 @@ export type StaffUser = {
 // Only the login needs these two.
 export type StaffUserWithPassword = StaffUser & { passwordHash: string; isActive: boolean };
 
+// A row of the staff list (the Activity page's filter): deactivated users included,
+// because their actions are still in the log.
+export type StaffMember = StaffUser & { isActive: boolean };
+
 type StaffUserRow = {
   id: string;
   email: string;
@@ -63,6 +67,15 @@ export class AuthRepository {
       .first('u.*');
 
     return row && toStaffUser(row);
+  }
+
+  // Everyone, by name. A small bank has a handful of staff, so no paging.
+  async listUsers(): Promise<StaffMember[]> {
+    const rows = await this.db<StaffUserRow>('staff_users').orderBy([
+      { column: 'full_name', order: 'asc' },
+      { column: 'id', order: 'asc' },
+    ]);
+    return rows.map((row) => ({ ...toStaffUser(row), isActive: row.is_active }));
   }
 
   async deleteSession(tokenHash: string): Promise<void> {

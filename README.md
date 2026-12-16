@@ -69,6 +69,9 @@ Log in with one of the demo staff users:
 When the API container starts, it runs the migrations and creates these two users
 (`src/db/seed.ts`; an existing user is never changed).
 
+A **teller** works with customers, accounts and money. An **admin** can also make an
+account passive or active again, and sees **Activity**: who changed what, and when.
+
 ## Try the API
 
 Every route is under `/api` and needs a login. The login answer sets a session cookie,
@@ -116,10 +119,11 @@ different body is refused.
 |                                                                        |                                                                                                   |
 | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | `POST /api/auth/login` · `/logout`, `GET /api/auth/me`                 | Log in (sets the session cookie), log out, the logged-in user                                     |
+| `GET /api/audit-log`, `GET /api/staff-users`                           | Admins only: who did what and when (filter by person, action, dates; paged), and the staff list   |
 | `POST/GET /api/customers`, `GET/PATCH /api/customers/:id`              | Create, list (paged, search by name or email), read and edit customers                            |
 | `POST/GET /api/customers/:id/accounts`                                 | Open an account, list a customer's accounts                                                       |
 | `GET /api/accounts/:id`, `GET /api/accounts/by-number/:number`         | One account, with its balance                                                                     |
-| `PATCH /api/accounts/:id/status`                                       | `ACTIVE` or `PASSIVE` (a passive account can't send or receive money)                             |
+| `PATCH /api/accounts/:id/status`                                       | Admins only: `ACTIVE` or `PASSIVE` (a passive account can't send or receive money)                |
 | `GET /api/accounts?search=&currency=`                                  | Find an account by owner name or part of its number (used for picking a transfer receiver)        |
 | `POST /api/transactions/deposit` · `/withdraw` · `/transfer`           | Move money (needs `Idempotency-Key`)                                                              |
 | `GET /api/transactions/:referenceNo`                                   | One transaction and what it did to each account                                                   |
@@ -147,7 +151,7 @@ Every error has the same shape:
 | ------ | --------------------------------------------------------------------------------------------------------------------------- |
 | `400`  | The request is invalid (missing field, an amount like `10.123`, a bad date)                                                 |
 | `401`  | Not logged in, or the session has ended. At login: a wrong email or password, or a deactivated user                         |
-| `403`  | A change (`POST`, `PATCH`) sent from another website                                                                        |
+| `403`  | Logged in, but your role may not do this (`FORBIDDEN`); or a change sent from another website                               |
 | `404`  | The customer, account or transaction doesn't exist                                                                          |
 | `409`  | It clashes with existing data: an email that's already used, or a request with this key is still running                    |
 | `422`  | A business rule says no: not enough balance, passive account, different currencies, or a key reused for a different request |
@@ -214,7 +218,7 @@ src/
   config/                environment variables, checked with Zod at startup
   db/                    Knex, migrations (schema, constraints, indexes, triggers)
   modules/               one folder per feature: routes → controller → service → repository
-    auth/ customers/ accounts/ transactions/ history/ reports/
+    auth/ audit/ customers/ accounts/ transactions/ history/ reports/
   shared/                errors, middlewares (request id + logs, CSRF check, errors), money, dates, pages
   web-app.ts             serves the built web app in production
 tests/unit, tests/integration

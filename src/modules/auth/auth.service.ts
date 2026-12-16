@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { UnauthorizedError } from '../../shared/errors';
-import type { AuthRepository, StaffUser } from './auth.repository';
+import type { AuthRepository, StaffMember, StaffUser } from './auth.repository';
 import type { LoginInput } from './auth.schemas';
 import { hashPassword, verifyPassword } from './password';
 import { hashSessionToken, newSessionToken } from './session-token';
@@ -64,5 +64,9 @@ export class AuthService {
 
   async findUserBySession(token: string): Promise<StaffUser | undefined> {
     return this.auth.findUserBySession(hashSessionToken(token));
+  }
+
+  async listUsers(): Promise<StaffMember[]> {
+    return this.auth.listUsers();
   }
 }

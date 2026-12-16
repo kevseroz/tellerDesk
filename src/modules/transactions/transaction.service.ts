@@ -5,6 +5,8 @@ import { Decimal } from '../../shared/money';
 import type { Account, AccountRepository } from '../accounts/account.repository';
 import type { Currency } from '../accounts/account.schemas';
 import type { AccountService } from '../accounts/account.service';
+import type { NewAuditEntry } from '../audit/audit.repository';
+import type { AuditService } from '../audit/audit.service';
 import type { LedgerEntry, LedgerRepository } from './ledger.repository';
 import type {
   NewTransaction,
@@ -44,9 +46,16 @@ export class TransactionService {
     private readonly ledger: LedgerRepository,
     private readonly accountRepository: AccountRepository,
     private readonly accountService: AccountService,
+    private readonly audit: AuditService,
   ) {}
 
-  deposit(input: DepositInput, idempotencyKey: string): Promise<TransactionResult> {
+  // actorId (below) = the logged-in staff user, for the audit log.
+
+  deposit(
+    input: DepositInput,
+    idempotencyKey: string,
+    actorId: string,
+  ): Promise<TransactionResult> {
     return this.execute(
       {
         type: 'DEPOSIT',
@@ -56,10 +65,15 @@ export class TransactionService {
         description: input.description,
       },
       idempotencyKey,
+      actorId,
     );
   }
 
-  withdraw(input: WithdrawInput, idempotencyKey: string): Promise<TransactionResult> {
+  withdraw(
+    input: WithdrawInput,
+    idempotencyKey: string,
+    actorId: string,
+  ): Promise<TransactionResult> {
     return this.execute(
       {
         type: 'WITHDRAWAL',
@@ -69,10 +83,15 @@ export class TransactionService {
         description: input.description,
       },
       idempotencyKey,
+      actorId,
     );
   }
 
-  transfer(input: TransferInput, idempotencyKey: string): Promise<TransactionResult> {
+  transfer(
+    input: TransferInput,
+    idempotencyKey: string,
+    actorId: string,
+  ): Promise<TransactionResult> {
     return this.execute(
       {
         type: 'TRANSFER',
@@ -82,6 +101,7 @@ export class TransactionService {
         description: input.description,
       },
       idempotencyKey,
+      actorId,
     );
   }
 
@@ -100,12 +120,14 @@ export class TransactionService {
   private async execute(
     movement: MoneyMovement,
     idempotencyKey: string,
+    actorId: string,
   ): Promise<TransactionResult> {
     // 1. The accounts must exist (404 otherwise, and no transaction is recorded).
     const currency = await this.findCurrency(movement);
 
     // 2. Save the transaction as PENDING, in its own short commit. This gives it a
-    //    reference number and claims the idempotency key. A repeated request stops here.
+    //    reference number and claims the idempotency key. A repeated request stops here,
+    //    so a replay writes no second audit row: nothing new happened.
     const started = await this.createPendingOrReplay({ ...movement, currency, idempotencyKey });
     if (started.replayed) {
       return started;
@@ -114,14 +136,21 @@ export class TransactionService {
 
     // 3. Move the money in ONE DB transaction: all of it happens, or none of it.
     try {
-      const completed = await this.db.transaction((trx) => this.moveMoney(trx, pending, movement));
+      const completed = await this.db.transaction((trx) =>
+        this.moveMoney(trx, pending, movement, actorId),
+      );
       return { transaction: completed, replayed: false };
     } catch (error) {
       // 4. A business rule said no. Everything in step 3 was rolled back.
-      //    The attempt is recorded as FAILED, so it appears in history and reports.
+      //    The attempt is recorded as FAILED, so it appears in history and reports,
+      //    and in the audit log: who tried it. Both in one DB transaction.
       if (error instanceof TransactionRuleError) {
-        await this.transactions.markFailed(pending.id, error.reason);
-        throw failedTransactionError(error.reason, pending.referenceNo);
+        const reason = error.reason;
+        await this.db.transaction(async (trx) => {
+          const failed = await this.transactions.markFailed(trx, pending.id, reason);
+          await this.audit.record(trx, auditEntryFor(failed, actorId));
+        });
+        throw failedTransactionError(reason, pending.referenceNo);
       }
       // Anything else (e.g. the database went down): nothing was moved and the
       // row stays PENDING. A recovery job would mark old PENDING rows as FAILED.
@@ -134,6 +163,7 @@ export class TransactionService {
     trx: Knex.Transaction,
     transaction: Transaction,
     movement: MoneyMovement,
+    actorId: string,
   ): Promise<Transaction> {
     // a. Lock the account rows. Other requests for the same accounts wait here.
     const locked = await this.lockAccounts(trx, accountIdsOf(movement));
@@ -151,8 +181,10 @@ export class TransactionService {
       await this.writeEntry(trx, transaction.id, target, 'CREDIT', movement.amount);
     }
 
-    // d. SUCCESS is committed together with c, or not at all.
-    return this.transactions.markSuccess(trx, transaction.id);
+    // d. SUCCESS and the audit row are committed together with c, or not at all.
+    const completed = await this.transactions.markSuccess(trx, transaction.id);
+    await this.audit.record(trx, auditEntryFor(completed, actorId));
+    return completed;
   }
 
   // Deadlock prevention: a transfer A->B locks A, then B. At the same moment a transfer
@@ -254,6 +286,25 @@ function isSameRequest(existing: Transaction, request: NewTransaction): boolean 
     existing.sourceAccountId === request.sourceAccountId &&
     existing.targetAccountId === request.targetAccountId
   );
+}
+
+// The audit row of a finished money request: one per request, SUCCESS or FAILED.
+function auditEntryFor(transaction: Transaction, actorId: string): NewAuditEntry {
+  return {
+    actorId,
+    action: transaction.type,
+    entityType: 'TRANSACTION',
+    entityId: transaction.id,
+    details: {
+      referenceNo: transaction.referenceNo,
+      status: transaction.status,
+      failureReason: transaction.failureReason,
+      amount: transaction.amount,
+      currency: transaction.currency,
+      sourceAccountId: transaction.sourceAccountId,
+      targetAccountId: transaction.targetAccountId,
+    },
+  };
 }
 
 // 422 with the reason and the reference number of the FAILED transaction.

@@ -111,9 +111,13 @@ export class TransactionRepository {
   }
 
   // "WHERE status = 'PENDING'": only an unfinished transaction can fail.
-  async markFailed(id: string, reason: string): Promise<void> {
-    await this.db<TransactionRow>('transactions')
+  // In its own DB transaction (trx) with the audit row, after the money one was rolled back.
+  async markFailed(trx: Knex.Transaction, id: string, reason: string): Promise<Transaction> {
+    const [row] = await trx<TransactionRow>('transactions')
       .where({ id, status: 'PENDING' })
-      .update({ status: 'FAILED', failure_reason: reason, completed_at: this.db.fn.now() });
+      .update({ status: 'FAILED', failure_reason: reason, completed_at: trx.fn.now() })
+      .returning('*');
+
+    return toTransaction(row);
   }
 }

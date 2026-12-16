@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createTestApp, openAccount, postTransaction } from './helpers';
 
-const { db, api } = createTestApp();
+const { db, api, adminApi } = createTestApp();
 
 afterAll(async () => {
   await db.destroy();
@@ -59,7 +59,7 @@ describe('POST /api/transactions/deposit', () => {
 
   it('fails on a passive account and records the attempt as FAILED', async () => {
     const account = await openAccount(api);
-    await api.patch(`/api/accounts/${account.id}/status`).send({ status: 'PASSIVE' });
+    await adminApi.patch(`/api/accounts/${account.id}/status`).send({ status: 'PASSIVE' });
 
     const res = await postTransaction(api, 'deposit', { accountId: account.id, amount: '10' });
 
@@ -149,7 +149,7 @@ describe('POST /api/transactions/transfer', () => {
   it('fails when the source account is passive', async () => {
     const source = await fundedAccount('100');
     const target = await openAccount(api);
-    await api.patch(`/api/accounts/${source.id}/status`).send({ status: 'PASSIVE' });
+    await adminApi.patch(`/api/accounts/${source.id}/status`).send({ status: 'PASSIVE' });
 
     const res = await postTransaction(api, 'transfer', {
       sourceAccountId: source.id,

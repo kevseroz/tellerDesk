@@ -7,8 +7,9 @@ import { Toaster } from './toaster';
 import { Button } from './ui/button';
 
 const NAV_ITEMS = [
-  { to: '/customers', label: 'Customers' },
-  { to: '/reports', label: 'Reports' },
+  { to: '/customers', label: 'Customers', adminOnly: false },
+  { to: '/reports', label: 'Reports', adminOnly: false },
+  { to: '/activity', label: 'Activity', adminOnly: true },
 ];
 
 // Same font weight for active and inactive links: a bolder active link would be wider
@@ -22,6 +23,8 @@ const navLinkClass = ({ isActive }: { isActive: boolean }) =>
 export function AppLayout() {
   const queryClient = useQueryClient();
   const { data: user } = useQuery(meQuery); // RequireLogin made sure there is one
+  // Tellers don't see links to pages they can't use. (The API checks the role anyway.)
+  const navItems = NAV_ITEMS.filter((item) => !item.adminOnly || user?.role === 'ADMIN');
 
   async function handleLogout() {
     try {
@@ -50,7 +53,7 @@ export function AppLayout() {
             <span className="hidden font-normal text-muted sm:inline">Back office</span>
           </Link>
           <nav aria-label="Main" className="flex gap-1 text-sm">
-            {NAV_ITEMS.map((item) => (
+            {navItems.map((item) => (
               <NavLink key={item.to} to={item.to} className={navLinkClass}>
                 {item.label}
               </NavLink>

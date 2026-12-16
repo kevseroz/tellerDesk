@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestApp, uniqueEmail } from './helpers';
 
-const { db, api } = createTestApp();
+const { db, api, adminApi } = createTestApp();
 
 let customerId: string;
 
@@ -237,27 +237,47 @@ describe('PATCH /api/accounts/:id/status', () => {
   it('makes an account PASSIVE and ACTIVE again', async () => {
     const account = await openAccount();
 
-    const passive = await api
+    const passive = await adminApi
       .patch(`/api/accounts/${account.id}/status`)
       .send({ status: 'PASSIVE' });
     expect(passive.status).toBe(200);
     expect(passive.body.status).toBe('PASSIVE');
 
-    const active = await api.patch(`/api/accounts/${account.id}/status`).send({ status: 'ACTIVE' });
+    const active = await adminApi
+      .patch(`/api/accounts/${account.id}/status`)
+      .send({ status: 'ACTIVE' });
     expect(active.body.status).toBe('ACTIVE');
   });
 
   it('returns 400 for an unknown status', async () => {
     const account = await openAccount();
 
-    const res = await api.patch(`/api/accounts/${account.id}/status`).send({ status: 'CLOSED' });
+    const res = await adminApi
+      .patch(`/api/accounts/${account.id}/status`)
+      .send({ status: 'CLOSED' });
 
     expect(res.status).toBe(400);
   });
 
   it('returns 404 for an unknown account', async () => {
-    const res = await api.patch(`/api/accounts/${randomUUID()}/status`).send({ status: 'PASSIVE' });
+    const res = await adminApi
+      .patch(`/api/accounts/${randomUUID()}/status`)
+      .send({ status: 'PASSIVE' });
 
     expect(res.status).toBe(404);
+  });
+
+  it('returns 403 for a teller, and the account stays as it was', async () => {
+    const account = await openAccount();
+
+    const res = await api.patch(`/api/accounts/${account.id}/status`).send({ status: 'PASSIVE' });
+
+    expect(res.status).toBe(403);
+    expect(res.body.error).toEqual({
+      code: 'FORBIDDEN',
+      message: 'Your role is not allowed to do this. Ask an admin.',
+    });
+    const after = await api.get(`/api/accounts/${account.id}`);
+    expect(after.body.status).toBe('ACTIVE');
   });
 });

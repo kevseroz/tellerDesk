@@ -1,4 +1,5 @@
 import type { Request, RequestHandler, Response } from 'express';
+import { staffIdOf } from '../auth/require-login';
 import {
   depositSchema,
   idempotencyHeadersSchema,
@@ -14,19 +15,19 @@ export class TransactionController {
   deposit: RequestHandler = async (req, res) => {
     const idempotencyKey = readIdempotencyKey(req);
     const input = depositSchema.parse(req.body);
-    sendResult(res, await this.transactions.deposit(input, idempotencyKey));
+    sendResult(res, await this.transactions.deposit(input, idempotencyKey, staffIdOf(req)));
   };
 
   withdraw: RequestHandler = async (req, res) => {
     const idempotencyKey = readIdempotencyKey(req);
     const input = withdrawSchema.parse(req.body);
-    sendResult(res, await this.transactions.withdraw(input, idempotencyKey));
+    sendResult(res, await this.transactions.withdraw(input, idempotencyKey, staffIdOf(req)));
   };
 
   transfer: RequestHandler = async (req, res) => {
     const idempotencyKey = readIdempotencyKey(req);
     const input = transferSchema.parse(req.body);
-    sendResult(res, await this.transactions.transfer(input, idempotencyKey));
+    sendResult(res, await this.transactions.transfer(input, idempotencyKey, staffIdOf(req)));
   };
 
   getByReferenceNo: RequestHandler = async (req, res) => {

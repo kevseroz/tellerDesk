@@ -13,7 +13,7 @@ import {
   uniqueEmail,
 } from './helpers';
 
-const { app, db, api } = createTestApp();
+const { app, db, api, adminApi } = createTestApp();
 
 afterAll(async () => {
   await db.destroy();
@@ -84,6 +84,24 @@ describe('responses match docs/openapi.yaml', () => {
     expectToMatchSpec(await request(app).get('/api/auth/me'), 'get', '/api/auth/me'); // 401
   });
 
+  it('audit log and staff users', async () => {
+    await openAccount(api); // so the log has rows of more than one kind
+
+    expectToMatchSpec(
+      await adminApi.get('/api/audit-log').query({ pageSize: 50 }),
+      'get',
+      '/api/audit-log',
+    );
+    expectToMatchSpec(
+      await adminApi.get('/api/audit-log').query({ action: 'NOPE' }),
+      'get',
+      '/api/audit-log',
+    ); // 400
+    expectToMatchSpec(await api.get('/api/audit-log'), 'get', '/api/audit-log'); // 403
+    expectToMatchSpec(await adminApi.get('/api/staff-users'), 'get', '/api/staff-users');
+    expectToMatchSpec(await api.get('/api/staff-users'), 'get', '/api/staff-users'); // 403
+  });
+
   it('customers', async () => {
     const email = uniqueEmail();
     const created = await api.post('/api/customers').send({ fullName: 'Docs Test', email });
@@ -131,15 +149,20 @@ describe('responses match docs/openapi.yaml', () => {
     );
     expectToMatchSpec(await api.get(`/api/accounts/${id}`), 'get', '/api/accounts/{id}');
     expectToMatchSpec(
-      await api.patch(`/api/accounts/${id}/status`).send({ status: 'PASSIVE' }),
+      await adminApi.patch(`/api/accounts/${id}/status`).send({ status: 'PASSIVE' }),
       'patch',
       '/api/accounts/{id}/status',
     );
     expectToMatchSpec(
-      await api.patch(`/api/accounts/${id}/status`).send({ status: 'CLOSED' }),
+      await adminApi.patch(`/api/accounts/${id}/status`).send({ status: 'CLOSED' }),
       'patch',
       '/api/accounts/{id}/status',
     ); // 400
+    expectToMatchSpec(
+      await api.patch(`/api/accounts/${id}/status`).send({ status: 'ACTIVE' }),
+      'patch',
+      '/api/accounts/{id}/status',
+    ); // 403: a teller
   });
 
   it('transactions, history and reports', async () => {

@@ -1,4 +1,4 @@
-import { queryOptions, type QueryClient } from '@tanstack/react-query';
+import { queryOptions, useQuery, type QueryClient } from '@tanstack/react-query';
 import { ApiError, apiRequest } from './client';
 import type { StaffUser } from './types';
 
@@ -17,6 +17,13 @@ export const meQuery = queryOptions({
     }
   },
 });
+
+// True when the logged-in user is an admin. Only to show or hide things in the app:
+// the API checks the role on every request anyway, so hiding a button is no protection.
+export function useIsAdmin(): boolean {
+  const { data: user } = useQuery(meQuery);
+  return user?.role === 'ADMIN';
+}
 
 // The answer sets the session cookie; the browser keeps it, this code never sees it.
 export function login(email: string, password: string): Promise<StaffUser> {

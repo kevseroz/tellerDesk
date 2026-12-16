@@ -1,4 +1,4 @@
-import type { RequestHandler } from 'express';
+import type { Request, RequestHandler } from 'express';
 import { UnauthorizedError } from '../../shared/errors';
 import type { StaffUser } from './auth.repository';
 import type { AuthService } from './auth.service';
@@ -27,4 +27,14 @@ export function requireLogin(auth: AuthService): RequestHandler {
     req.staff = user;
     next();
   };
+}
+
+// The logged-in user's id, for the audit log: controllers pass it to the services.
+// requireLogin has set req.staff; the check only keeps TypeScript (and a wrongly wired
+// route) honest.
+export function staffIdOf(req: Request): string {
+  if (!req.staff) {
+    throw new UnauthorizedError();
+  }
+  return req.staff.id;
 }

@@ -4,6 +4,7 @@ import type { Logger } from 'pino';
 import { apiDocs } from './api-docs';
 import { createContainer } from './container';
 import { accountRoutes } from './modules/accounts/account.routes';
+import { auditRoutes } from './modules/audit/audit.routes';
 import { authRoutes } from './modules/auth/auth.routes';
 import { loginRateLimit } from './modules/auth/login-rate-limit';
 import { customerRoutes } from './modules/customers/customer.routes';
@@ -54,6 +55,7 @@ export function createApp({ cookieSecure, logger, db, webDir }: AppDeps): Expres
     transactionController,
     historyController,
     reportController,
+    auditController,
   } = createContainer(db, { cookieSecure });
   const api = express.Router();
   api.use(customerRoutes(customerController));
@@ -61,6 +63,7 @@ export function createApp({ cookieSecure, logger, db, webDir }: AppDeps): Expres
   api.use(transactionRoutes(transactionController));
   api.use(historyRoutes(historyController));
   api.use(reportRoutes(reportController));
+  api.use(auditRoutes(auditController));
 
   //    a. Requests that change data must come from our own pages (CSRF protection).
   app.use('/api', sameOriginOnly);

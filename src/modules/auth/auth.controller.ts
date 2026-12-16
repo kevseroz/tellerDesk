@@ -34,4 +34,8 @@ export class AuthController {
   me: RequestHandler = (req, res) => {
     res.json(req.staff);
   };
+
+  listUsers: RequestHandler = async (_req, res) => {
+    res.json({ data: await this.auth.listUsers() });
+  };
 }

@@ -2,6 +2,9 @@ import type { Knex } from 'knex';
 import { AccountController } from './modules/accounts/account.controller';
 import { AccountRepository } from './modules/accounts/account.repository';
 import { AccountService } from './modules/accounts/account.service';
+import { AuditController } from './modules/audit/audit.controller';
+import { AuditRepository } from './modules/audit/audit.repository';
+import { AuditService } from './modules/audit/audit.service';
 import { AuthController } from './modules/auth/auth.controller';
 import { AuthRepository } from './modules/auth/auth.repository';
 import { AuthService } from './modules/auth/auth.service';
@@ -27,6 +30,7 @@ import { TransactionService } from './modules/transactions/transaction.service';
 //   db -> repositories -> services -> controllers
 export function createContainer(db: Knex, { cookieSecure }: { cookieSecure: boolean }) {
   const authRepository = new AuthRepository(db);
+  const auditRepository = new AuditRepository(db);
   const customerRepository = new CustomerRepository(db);
   const accountRepository = new AccountRepository(db);
   const transactionRepository = new TransactionRepository(db);
@@ -35,14 +39,16 @@ export function createContainer(db: Knex, { cookieSecure }: { cookieSecure: bool
   const reportRepository = new ReportRepository(db);
 
   const authService = new AuthService(authRepository);
-  const customerService = new CustomerService(customerRepository);
-  const accountService = new AccountService(accountRepository, customerService);
+  const auditService = new AuditService(auditRepository);
+  const customerService = new CustomerService(db, customerRepository, auditService);
+  const accountService = new AccountService(db, accountRepository, customerService, auditService);
   const transactionService = new TransactionService(
     db,
     transactionRepository,
     ledgerRepository,
     accountRepository,
     accountService,
+    auditService,
   );
   const historyService = new HistoryService(historyRepository, accountService);
   const reportService = new ReportService(reportRepository, accountService);
@@ -55,5 +61,6 @@ export function createContainer(db: Knex, { cookieSecure }: { cookieSecure: bool
     transactionController: new TransactionController(transactionService),
     historyController: new HistoryController(historyService),
     reportController: new ReportController(reportService),
+    auditController: new AuditController(auditService),
   };
 }

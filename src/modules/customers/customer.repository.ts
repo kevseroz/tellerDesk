@@ -42,8 +42,10 @@ function toCustomer(row: CustomerRow): Customer {
 export class CustomerRepository {
   constructor(private readonly db: Knex) {}
 
-  async create(input: CreateCustomerInput): Promise<Customer> {
-    const [row] = await this.db<CustomerRow>('customers')
+  // create and update run inside the service's DB transaction (trx), together with
+  // the audit row.
+  async create(trx: Knex.Transaction, input: CreateCustomerInput): Promise<Customer> {
+    const [row] = await trx<CustomerRow>('customers')
       .insert({ full_name: input.fullName, email: input.email, phone: input.phone ?? null })
       .returning('*');
 
@@ -55,20 +57,28 @@ export class CustomerRepository {
     return row && toCustomer(row);
   }
 
-  // Returns undefined if no customer has this id.
+  // Reads the customer AND locks the row until the DB transaction ends, so the "before"
+  // values the audit log records can't be changed by another request in the meantime.
+  // FOR NO KEY UPDATE: the id never changes, so accounts can still reference the row.
+  async lockById(trx: Knex.Transaction, id: string): Promise<Customer | undefined> {
+    const row = await trx<CustomerRow>('customers').where({ id }).forNoKeyUpdate().first();
+    return row && toCustomer(row);
+  }
+
+  // Only call this on a row locked with lockById.
   // Fields that are undefined in `changes` are left as they are (Knex skips them).
-  async update(id: string, changes: UpdateCustomerInput): Promise<Customer | undefined> {
-    const [row] = await this.db<CustomerRow>('customers')
+  async update(trx: Knex.Transaction, id: string, changes: UpdateCustomerInput): Promise<Customer> {
+    const [row] = await trx<CustomerRow>('customers')
       .where({ id })
       .update({
         full_name: changes.fullName,
         email: changes.email,
         phone: changes.phone,
-        updated_at: this.db.fn.now(),
+        updated_at: trx.fn.now(),
       })
       .returning('*');
 
-    return row && toCustomer(row);
+    return toCustomer(row);
   }
 
   async list(query: ListCustomersQuery): Promise<Page<Customer>> {

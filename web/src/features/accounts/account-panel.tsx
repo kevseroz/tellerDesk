@@ -6,6 +6,7 @@ import {
   useUpdateAccountStatus,
   type HistoryQuery,
 } from '../../api/accounts';
+import { useIsAdmin } from '../../api/auth';
 import { errorMessage } from '../../api/client';
 import type { MoneyAction } from '../../api/transactions';
 import type { Account, TransactionType } from '../../api/types';
@@ -51,6 +52,7 @@ const TYPE_LABELS: Record<TransactionType, string> = {
 // One account on the customer page: its balance card, a banner while it's passive, and
 // its movements. `account` comes from the customer's account list.
 export function AccountPanel({ account }: { account: Account }) {
+  const isAdmin = useIsAdmin();
   return (
     <div className="flex flex-col gap-5">
       <BalanceCard account={account} />
@@ -59,7 +61,7 @@ export function AccountPanel({ account }: { account: Account }) {
           <InfoIcon className="mt-0.5" />
           <span>
             <span className="font-medium">This account is passive.</span> It can't send or receive
-            money until it's made active again.
+            money until it's made active again.{!isAdmin && ' Only an admin can do that.'}
           </span>
         </p>
       )}
@@ -83,6 +85,7 @@ function BalanceCard({ account }: { account: Account }) {
   const month = thisMonth();
   const report = useAccountReport(account.id, month.from, month.to);
   const updateStatus = useUpdateAccountStatus(account.id);
+  const isAdmin = useIsAdmin(); // only an admin may make an account passive or active
   const passive = account.status === 'PASSIVE';
   const [action, setAction] = useState<MoneyAction | null>(null); // the open money form
 
@@ -141,8 +144,8 @@ function BalanceCard({ account }: { account: Account }) {
         )}
       </div>
 
-      {/* Money actions on the left, the status switch on the right. A passive account
-          can't move money, so its money buttons are off (the banner below says why). */}
+      {/* Money actions on the left, the status switch (admins only) on the right. A passive
+          account can't move money, so its money buttons are off (the banner below says why). */}
       <div className="mt-6 flex flex-wrap items-center gap-2">
         <Button variant="primary" disabled={passive} onClick={() => setAction('deposit')}>
           <ArrowDownLeftIcon />
@@ -156,14 +159,16 @@ function BalanceCard({ account }: { account: Account }) {
           <ArrowLeftRightIcon />
           Transfer
         </Button>
-        <Button
-          variant="ghost"
-          className="ml-auto text-lime-ink hover:bg-white/60 hover:text-lime-ink"
-          disabled={updateStatus.isPending}
-          onClick={toggleStatus}
-        >
-          {updateStatus.isPending ? 'Saving…' : passive ? 'Make active' : 'Make passive'}
-        </Button>
+        {isAdmin && (
+          <Button
+            variant="ghost"
+            className="ml-auto text-lime-ink hover:bg-white/60 hover:text-lime-ink"
+            disabled={updateStatus.isPending}
+            onClick={toggleStatus}
+          >
+            {updateStatus.isPending ? 'Saving…' : passive ? 'Make active' : 'Make passive'}
+          </Button>
+        )}
       </div>
       {updateStatus.isError && (
         <p role="alert" className="mt-2 flex items-start justify-end gap-1.5 text-sm text-danger">

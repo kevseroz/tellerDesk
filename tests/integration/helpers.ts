@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { Express } from 'express';
 import type { Knex } from 'knex';
 import request from 'supertest';
 import { createApp } from '../../src/app';
@@ -7,11 +8,13 @@ import { createDb } from '../../src/db/knex';
 import type { StaffRole } from '../../src/modules/auth/auth.repository';
 import { hashPassword } from '../../src/modules/auth/password';
 import { SESSION_COOKIE } from '../../src/modules/auth/session-cookie';
+import { hashSessionToken } from '../../src/modules/auth/session-token';
 import { createLogger } from '../../src/shared/logger';
-import { TEST_SESSION_TOKEN } from './test-staff';
+import { ADMIN_SESSION_TOKEN, TEST_SESSION_TOKEN } from './test-staff';
 
 // The real app, connected to the test database.
-// `api` sends the test teller's session cookie with every request (see test-staff.ts).
+// `api` sends the test teller's session cookie with every request, `adminApi` the test
+// admin's (see test-staff.ts). Most tests act as the teller: the everyday role.
 export function createTestApp() {
   const db = createDb(config.databaseUrl);
   const app = createApp({
@@ -20,8 +23,9 @@ export function createTestApp() {
     db,
   });
   const api = request.agent(app).set('Cookie', sessionCookie(TEST_SESSION_TOKEN));
+  const adminApi = request.agent(app).set('Cookie', sessionCookie(ADMIN_SESSION_TOKEN));
 
-  return { app, db, api };
+  return { app, db, api, adminApi };
 }
 
 // The Cookie header a browser would send with this session token.
@@ -47,6 +51,17 @@ export async function createStaffUser(
     .returning('id');
 
   return { id: user.id as string, email, password };
+}
+
+// An agent that acts as this staff user, with a new session made straight in the database.
+export async function actAs(app: Express, db: Knex, userId: string) {
+  const token = randomUUID();
+  await db('staff_sessions').insert({
+    token_hash: hashSessionToken(token),
+    user_id: userId,
+    expires_at: db.raw("now() + interval '1 hour'"),
+  });
+  return request.agent(app).set('Cookie', sessionCookie(token));
 }
 
 type Api = ReturnType<typeof createTestApp>['api'];
