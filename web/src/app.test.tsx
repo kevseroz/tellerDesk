@@ -18,6 +18,14 @@ const TELLER: StaffUser = {
 const EMPTY_PAGE = { data: [], pagination: { page: 1, pageSize: 20, total: 0, totalPages: 0 } };
 const NOT_LOGGED_IN = { status: 401, body: { error: { code: 'UNAUTHORIZED', message: 'x' } } };
 
+// Like mockApi, but GET /api/demo-logins answers like the real API outside the demo:
+// public, and an empty list.
+function mockAppApi(answer: Parameters<typeof mockApi>[0]) {
+  return mockApi((method, url) =>
+    url.pathname === '/api/demo-logins' ? { body: { logins: [] } } : answer(method, url),
+  );
+}
+
 // The whole app (all routes, the real query client with its 401 handling) at a URL.
 function renderApp(url: string) {
   const router = createMemoryRouter(routes, { initialEntries: [url] });
@@ -36,7 +44,7 @@ function currentUrl(router: ReturnType<typeof renderApp>) {
 describe('App login flow', () => {
   it('sends a visitor to the login page, and back to the same page after logging in', async () => {
     let loggedIn = false;
-    mockApi((_method, url) => {
+    mockAppApi((_method, url) => {
       if (url.pathname === '/api/auth/login') {
         loggedIn = true;
         return { body: TELLER };
@@ -62,7 +70,7 @@ describe('App login flow', () => {
 
   it('goes to the login page when the session ends while working (any 401)', async () => {
     let sessionEnded = false;
-    mockApi((_method, url) => {
+    mockAppApi((_method, url) => {
       if (sessionEnded) return NOT_LOGGED_IN;
       if (url.pathname === '/api/auth/me') return { body: TELLER };
       // The session expires right during the first page's request.
@@ -77,7 +85,7 @@ describe('App login flow', () => {
 
   it('logs out: ends the session on the server and shows the login page', async () => {
     let loggedIn = true;
-    const fetchMock = mockApi((_method, url) => {
+    const fetchMock = mockAppApi((_method, url) => {
       if (url.pathname === '/api/auth/logout') {
         loggedIn = false;
         return { status: 204 };
@@ -96,7 +104,7 @@ describe('App login flow', () => {
   });
 
   it('shows the app at once to someone who is already logged in', async () => {
-    mockApi((_method, url) =>
+    mockAppApi((_method, url) =>
       url.pathname === '/api/auth/me' ? { body: TELLER } : { body: EMPTY_PAGE },
     );
     const router = renderApp('/');
@@ -108,7 +116,7 @@ describe('App login flow', () => {
   it('shows the Activity link to admins only', async () => {
     const ADMIN: StaffUser = { ...TELLER, fullName: 'Selin Arslan', role: 'ADMIN' };
     let me = TELLER;
-    mockApi((_method, url) =>
+    mockAppApi((_method, url) =>
       url.pathname === '/api/auth/me' ? { body: me } : { body: EMPTY_PAGE },
     );
 

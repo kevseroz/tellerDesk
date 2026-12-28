@@ -37,6 +37,9 @@ services:
       # A real deployment is behind HTTPS and keeps the default (true).
       COOKIE_SECURE: 'false'
       LOG_LEVEL: info
+      # DEMO_MODE=true docker compose up: the login page shows the demo logins, and
+      # docker compose exec api node dist/db/demo-reset.js fills the bank with demo data.
+      DEMO_MODE: ${DEMO_MODE:-false}
     # The image's own start command (Dockerfile) plus the demo staff users, so there is
     # someone to log in as. Only for trying the project locally: their passwords are public.
     command: >-

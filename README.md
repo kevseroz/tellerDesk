@@ -70,6 +70,11 @@ Log in with one of the demo staff users:
 When the API container starts, it runs the migrations and creates these two users
 (`src/db/seed.ts`; an existing user is never changed).
 
+The bank starts empty. For made-up customers with 90 days of history, start with
+`DEMO_MODE=true docker compose up --build` and then run
+`docker compose exec api node dist/db/demo-reset.js`. It deletes everything first, so it
+only runs in demo mode. Demo mode also shows the demo logins on the login page.
+
 A **teller** works with customers, accounts and money. An **admin** can also make an
 account passive or active again, and sees **Activity**: who changed what, and when.
 
@@ -231,7 +236,7 @@ src/
   app.ts, server.ts      the Express app (no port, so tests can use it) and the process that starts it
   container.ts           creates repositories → services → controllers, in one place
   config/                environment variables, checked with Zod at startup
-  db/                    Knex, migrations (schema, constraints, indexes, triggers)
+  db/                    Knex, migrations (schema, constraints, indexes, triggers), seed and demo data
   modules/               one folder per feature: routes → controller → service → repository
     auth/ audit/ customers/ accounts/ transactions/ history/ reports/
   shared/                errors, middlewares (request id + logs, CSRF check, errors), money, dates, pages
@@ -239,6 +244,7 @@ src/
 tests/unit, tests/integration
 e2e/                     browser tests (Playwright) and the Docker stack they run against
 web/                     the back-office web app (React)
+.github/workflows/      the nightly reset of the public demo
 docs/                    OpenAPI spec, EXPLAIN ANALYZE of the history query, UI design notes
 ```
 

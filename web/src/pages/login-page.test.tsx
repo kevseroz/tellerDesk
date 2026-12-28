@@ -1,12 +1,26 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { safeNextPath } from '../api/auth';
 import { mockApi, renderWithProviders, sentBodies } from '../test-utils';
 import { LoginPage } from './login-page';
 
 const TELLER = { id: '1', email: 'teller@tellerdesk.test', fullName: 'Deniz Kaya', role: 'TELLER' };
+const DEMO_LOGINS = [
+  {
+    role: 'TELLER',
+    fullName: 'Deniz Kaya',
+    email: 'teller@tellerdesk.test',
+    password: 'teller-demo-pass',
+  },
+  {
+    role: 'ADMIN',
+    fullName: 'Selin Arslan',
+    email: 'admin@tellerdesk.test',
+    password: 'admin-demo-pass',
+  },
+];
 const NOT_LOGGED_IN = { status: 401, body: { error: { code: 'UNAUTHORIZED', message: 'x' } } };
 
 // The login page, plus a stand-in for every other page that says where we ended up.
@@ -90,6 +104,43 @@ describe('LoginPage', () => {
     expect(screen.getByText('Enter your password.')).toBeTruthy();
     expect(screen.getByLabelText('Email').getAttribute('aria-invalid')).toBe('true');
     expect(sentBodies(fetchMock, 'POST')).toEqual([]);
+  });
+
+  it('on the public demo, logs in as a demo user with one click', async () => {
+    const fetchMock = mockApi((_method, url) => {
+      if (url.pathname === '/api/demo-logins') return { body: { logins: DEMO_LOGINS } };
+      if (url.pathname === '/api/auth/login') return { body: TELLER };
+      return NOT_LOGGED_IN;
+    });
+    renderLogin();
+
+    const demo = await screen.findByRole('region', { name: 'Try the demo' });
+    expect(demo.textContent).toContain('teller@tellerdesk.test');
+    expect(demo.textContent).toContain('Password: teller-demo-pass');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Log in as teller' }));
+
+    expect(await screen.findByText('Arrived at the app')).toBeTruthy();
+    expect(sentBodies(fetchMock, 'POST')).toEqual([
+      { email: 'teller@tellerdesk.test', password: 'teller-demo-pass' },
+    ]);
+  });
+
+  it('shows no demo logins anywhere but the public demo', async () => {
+    const fetchMock = mockApi((_method, url) =>
+      url.pathname === '/api/demo-logins' ? { body: { logins: [] } } : NOT_LOGGED_IN,
+    );
+    renderLogin();
+
+    await vi.waitFor(() =>
+      expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith('/demo-logins'))).toBe(
+        true,
+      ),
+    );
+    // The answer arrives a moment after the request: the card must not show up then either.
+    await expect(
+      screen.findByRole('region', { name: 'Try the demo' }, { timeout: 300 }),
+    ).rejects.toThrow();
+    expect(screen.queryByRole('button', { name: /Log in as/ })).toBeNull();
   });
 
   it('skips the form for someone who is already logged in', async () => {

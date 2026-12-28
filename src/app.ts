@@ -8,12 +8,14 @@ import { auditRoutes } from './modules/audit/audit.routes';
 import { authRoutes } from './modules/auth/auth.routes';
 import { loginRateLimit } from './modules/auth/login-rate-limit';
 import { customerRoutes } from './modules/customers/customer.routes';
+import { demoRoutes } from './modules/demo/demo.routes';
 import { historyRoutes } from './modules/history/history.routes';
 import { reportRoutes } from './modules/reports/report.routes';
 import { transactionRoutes } from './modules/transactions/transaction.routes';
 import { errorHandler, notFoundHandler } from './shared/middlewares/error-handler';
 import { requestLogger } from './shared/middlewares/request-logger';
 import { sameOriginOnly } from './shared/middlewares/same-origin-only';
+import { writeRateLimit } from './shared/middlewares/write-rate-limit';
 import { webApp } from './web-app';
 
 export type AppDeps = {
@@ -21,13 +23,27 @@ export type AppDeps = {
   logger: Logger;
   db: Knex;
   webDir?: string; // the built UI; without it the app is the API only
+  demoMode?: boolean; // the public demo: the login page shows the demo logins
+  writeRateLimitPerMinute?: number; // changes per IP address per minute; 0 or unset = no limit
+  trustProxy?: number; // proxies in front of the API (see TRUST_PROXY in load-config.ts)
 };
 
 // Builds the app but does NOT start listening on a port.
 // server.ts starts it; the tests pass it to supertest without opening a port.
-export function createApp({ cookieSecure, logger, db, webDir }: AppDeps): Express {
+export function createApp({
+  cookieSecure,
+  logger,
+  db,
+  webDir,
+  demoMode = false,
+  writeRateLimitPerMinute = 0,
+  trustProxy = 0,
+}: AppDeps): Express {
   const app = express();
   app.disable('x-powered-by'); // don't advertise which framework we use
+  // Behind the host's proxy, req.ip is the visitor's address (from X-Forwarded-For) and
+  // not the proxy's. Only as many hops as configured: the header is easy to fake.
+  app.set('trust proxy', trustProxy);
 
   // 1. Request id + one log line per request. First, so every request is logged.
   app.use(requestLogger(logger));
@@ -70,9 +86,13 @@ export function createApp({ cookieSecure, logger, db, webDir }: AppDeps): Expres
   //    b. Log in, log out (public) and "who am I" (needs a session).
   //       A new rate limiter per app, so each test app starts with clean counts.
   app.use('/api', authRoutes(authController, requireLogin, loginRateLimit()));
-  //    c. Everything else needs a logged-in user. The session is checked BEFORE the body
-  //       is parsed, so we spend no work on requests from strangers.
-  app.use('/api', requireLogin, express.json(), api);
+  //    c. The demo logins for the login page (public; an empty list outside the demo).
+  app.use('/api', demoRoutes(demoMode));
+  //    d. Everything else needs a logged-in user. The session is checked BEFORE the body
+  //       is parsed, so we spend no work on requests from strangers. Then the limit on
+  //       changes per IP address, if there is one.
+  const limits = writeRateLimitPerMinute > 0 ? [writeRateLimit(writeRateLimitPerMinute)] : [];
+  app.use('/api', requireLogin, ...limits, express.json(), api);
 
   // 5. The web UI, after the API so it can never answer an API route.
   if (webDir) {

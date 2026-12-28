@@ -47,7 +47,8 @@ export function startSession(queryClient: QueryClient, user: StaffUser): void {
   queryClient.setQueryData(ME_QUERY_KEY, user);
 }
 
-// Every cached answer except "who is logged in" (the pages watching that one must keep it).
+// Every cached answer except those under "auth": who is logged in (the pages watching it
+// must keep it) and the demo logins (they belong to no session).
 function removeSessionData(queryClient: QueryClient): void {
   queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== ME_QUERY_KEY[0] });
 }

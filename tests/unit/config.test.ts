@@ -15,8 +15,27 @@ describe('loadConfig', () => {
       databaseUrl: 'postgres://tellerdesk:tellerdesk@localhost:5432/tellerdesk',
       cookieSecure: true,
       pendingTimeoutMinutes: 5,
+      demoMode: false,
+      writeRateLimitPerMinute: 60,
+      trustProxy: 0,
       logLevel: 'info',
     });
+  });
+
+  it('is the public demo only when DEMO_MODE says so', () => {
+    expect(loadConfig({ ...validEnv, DEMO_MODE: 'true' }).demoMode).toBe(true);
+    expect(loadConfig({ ...validEnv, DEMO_MODE: 'false' }).demoMode).toBe(false);
+    expect(() => loadConfig({ ...validEnv, DEMO_MODE: 'maybe' })).toThrow(/DEMO_MODE/);
+  });
+
+  it('reads the limit on changes and the number of proxies, 0 turning them off', () => {
+    const config = loadConfig({ ...validEnv, WRITE_RATE_LIMIT_PER_MINUTE: '0', TRUST_PROXY: '1' });
+
+    expect(config.writeRateLimitPerMinute).toBe(0);
+    expect(config.trustProxy).toBe(1);
+    expect(() => loadConfig({ ...validEnv, WRITE_RATE_LIMIT_PER_MINUTE: '-1' })).toThrow(
+      /WRITE_RATE_LIMIT_PER_MINUTE/,
+    );
   });
 
   it('converts PORT from string to number', () => {

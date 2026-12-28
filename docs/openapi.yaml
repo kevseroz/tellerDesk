@@ -11,7 +11,8 @@ info:
     A session lasts 8 hours or until logout. `/health` and the login itself are public.
 
     Requests that change data (`POST`, `PATCH`) are refused with 403 when the browser says
-    another website sent them (CSRF protection).
+    another website sent them (CSRF protection). One IP address may send at most 60 of them
+    a minute (`WRITE_RATE_LIMIT_PER_MINUTE`); after that, 429 until the minute is over.
 
     **Roles:** a `TELLER` works with customers, accounts and money (deposit, withdraw,
     transfer), and sees history and reports. An `ADMIN` can do all of that, and also make
@@ -44,7 +45,7 @@ info:
     | 404 `NOT_FOUND` | The customer, account, transaction or route does not exist. |
     | 409 | Clashes with existing data, e.g. `EMAIL_ALREADY_EXISTS`. |
     | 422 | The request is valid, but a business rule says no, e.g. `INSUFFICIENT_FUNDS`. |
-    | 429 `TOO_MANY_REQUESTS` | Too many failed logins from this address. |
+    | 429 `TOO_MANY_REQUESTS` | Too many failed logins, or too many changes, from this address. See `Retry-After`. |
     | 500 `INTERNAL_ERROR` | A bug on our side. No internal details are sent. |
 
     Every response has an `X-Request-Id` header (sent back if the client gave a valid one),
@@ -160,6 +161,40 @@ paths:
       responses:
         '204':
           description: Logged out.
+
+  /api/demo-logins:
+    get:
+      tags: [Auth]
+      summary: The demo logins, for the login page
+      description: |
+        On the public demo (`DEMO_MODE=true`) the demo staff users and their passwords,
+        which are public there. Anywhere else an empty list.
+      security: []
+      responses:
+        '200':
+          description: The demo logins, or none.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [logins]
+                properties:
+                  logins:
+                    type: array
+                    items:
+                      type: object
+                      required: [role, fullName, email, password]
+                      properties:
+                        role: { type: string, enum: [TELLER, ADMIN] }
+                        fullName: { type: string }
+                        email: { type: string, format: email }
+                        password: { type: string }
+              example:
+                logins:
+                  - role: TELLER
+                    fullName: Deniz Kaya
+                    email: teller@tellerdesk.test
+                    password: teller-demo-pass
 
   /api/auth/me:
     get:

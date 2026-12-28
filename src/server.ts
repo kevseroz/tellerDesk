@@ -8,7 +8,15 @@ import { repeatEvery } from './shared/repeat';
 
 const logger = createLogger(config.logLevel);
 const db = createDb(config.databaseUrl);
-const app = createApp({ cookieSecure: config.cookieSecure, logger, db, webDir: config.webDir });
+const app = createApp({
+  cookieSecure: config.cookieSecure,
+  logger,
+  db,
+  webDir: config.webDir,
+  demoMode: config.demoMode,
+  writeRateLimitPerMinute: config.writeRateLimitPerMinute,
+  trustProxy: config.trustProxy,
+});
 
 const server = app.listen(config.port, (error) => {
   if (error) {

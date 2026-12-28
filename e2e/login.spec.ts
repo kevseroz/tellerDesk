@@ -7,11 +7,11 @@ test('a logged-out visitor logs in and lands on the page they asked for', async 
 
   await page.getByLabel('Email').fill(TELLER.email);
   await page.getByLabel('Password').fill('not-the-password');
-  await page.getByRole('button', { name: 'Log in' }).click();
+  await page.getByRole('button', { name: 'Log in', exact: true }).click();
   await expect(page.getByRole('alert')).toHaveText('Email or password is wrong');
 
   await page.getByLabel('Password').fill(TELLER.password);
-  await page.getByRole('button', { name: 'Log in' }).click();
+  await page.getByRole('button', { name: 'Log in', exact: true }).click();
   await expect(page).toHaveURL(/\/reports$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Reports' })).toBeVisible();
 });

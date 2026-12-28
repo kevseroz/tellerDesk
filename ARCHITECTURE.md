@@ -399,6 +399,13 @@ per branch or per account.
 - **Password guessing:** at most 10 failed logins per IP address in 15 minutes
   (`express-rate-limit`), then `429` even with the right password. Successful logins don't
   count, so a branch whose tellers share one IP isn't locked out.
+- **Too many changes:** at most 60 requests that change data (`POST`, `PATCH`) per IP
+  address per minute (`WRITE_RATE_LIMIT_PER_MINUTE`), then `429`. Reading isn't limited.
+  A teller makes a few changes a minute; a script filling the public demo makes hundreds.
+- **Behind a proxy** (the host's load balancer), every request comes from the proxy's
+  address. `TRUST_PROXY=1` tells Express to take the visitor's address from
+  `X-Forwarded-For`, so each visitor has their own limits. Only as many hops as set: that
+  header is easy to fake, and a test checks that a made-up one is ignored without a proxy.
 - **No API key any more.** The old shared key had no identity (the audit log needs "who"),
   couldn't be taken back from one client, and the browser had to keep it in
   `localStorage`. A script logs in like a person (see the `curl` example in the README).
@@ -564,6 +571,41 @@ earlier run had already put it there. It now compares the count before and after
 - **The design direction** was chosen from throwaway prototypes:
   [docs/ui-design.md](docs/ui-design.md).
 
+## 13. The public demo
+
+The same image as everywhere else, with `DEMO_MODE=true`. It changes two things:
+
+- **The login page shows the demo logins** (a teller and an admin) with a one-click login.
+  It gets them from `GET /api/demo-logins`, which is an empty list without demo mode, so
+  no password is ever sent anywhere else. Rejected: building them into the web app with a
+  Vite variable. The image would then differ between the demo and everywhere else.
+- **The data can be reset:** `npm run demo:reset` drops every table, runs the migrations,
+  and fills the bank with made-up data ([src/db/demo-reset.ts](src/db/demo-reset.ts)). It
+  refuses to run without `DEMO_MODE=true`, and a test checks that.
+  - **Why drop the tables?** History can't be deleted (the triggers, section 4), on
+    purpose. A reset that needed a way around that would be a hole in it. Dropping the
+    tables is what the integration tests do too.
+  - **When:** every night at 03:00 Istanbul time, from a GitHub Actions schedule
+    ([.github/workflows/demo-reset.yml](.github/workflows/demo-reset.yml)), and by hand
+    from the Actions tab. A timer inside the API was rejected: a free host puts the app to
+    sleep when nobody uses it, and a sleeping app doesn't run timers.
+
+**The demo data** ([src/db/demo-data.ts](src/db/demo-data.ts)): 10 customers and close to 400
+transactions over the last 90 days, so the Reports chart has something to show.
+
+- **Written as rows, not through the API.** The history must be in the past, and the
+  database stamps every row it writes with `now()`. So the script writes the rows itself,
+  but with the API's parts: every movement goes through the same `checkTransactionRules`
+  (a big withdrawal really fails for "not enough balance", money for the passive account
+  really fails), and the audit rows have the same `details`. At the end the database
+  checks that every balance equals the sum of its ledger, or nothing is saved.
+- **The same every time:** a fixed random seed (Math.random would change it on every
+  reset). Only the dates move, so the history always ends today. A test checks this.
+
+**Secrets** live only in the host's settings and in GitHub's secret store
+(`DEMO_DATABASE_URL`, for the nightly reset), never in the repo. The demo passwords are
+not secrets: they're on the login page.
+
 ## Known limitations
 
 - **Deposits and withdrawals have one side.** A deposit is a `CREDIT` with no matching
@@ -572,10 +614,9 @@ earlier run had already put it there. It now compares the count before and after
 - **The date inside a reference number is the UTC date** (`TRX-20261207-…` for a
   transfer at 00:30 on 8 Dec in Istanbul). The database sets it in a migration, and it's
   only an identifier, never used to filter. Changing it would need a new migration.
-- **The login rate limit is counted in memory, per API process.** With several processes
-  each one counts on its own; a shared store (Redis, or a PostgreSQL table) would fix it.
-  Behind a load balancer, Express must also be told to trust it (`trust proxy`), or every
-  user has the balancer's IP address and they all share one limit.
+- **The rate limits are counted in memory, per API process.** With several processes
+  each one counts on its own, and a restart forgets the counts. A shared store (Redis, or
+  a PostgreSQL table) would fix it.
 - **Sessions have no idle timeout.** A session lasts 8 hours from the login, even when
   nobody uses it. A bank would also end it after, say, 15 idle minutes.
 - **The money forms need HTTPS or `localhost`.** `crypto.randomUUID()` (the idempotency
@@ -597,7 +638,7 @@ earlier run had already put it there. It now compares the count before and after
    log-ins and failed log-ins in the audit log.
 3. **An outbox table** written in the same transaction, so other services (notifications,
    fraud checks) get every money event exactly once.
-4. **Rate limiting per user** on the money routes, with the counts in a shared store.
+4. **Rate limits in a shared store**, so they hold across several API processes.
 5. **Keyset pagination and a CSV export** for long histories and reports.
 6. **Monthly partitions** for `ledger_entries` and `transactions` when they grow into the
    hundreds of millions of rows. Old partitions could also be archived.
